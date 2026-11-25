@@ -1,0 +1,265 @@
+import { useCallback, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { supabase } from '../src/lib/supabase';
+import { myHouses, type HouseRow } from '../src/lib/houses';
+import { confirmAsync, notice } from '../src/lib/confirm';
+import { colors, radius, tap, peso } from '../src/theme';
+
+type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
+type Roster = { id: string; house_id: string; move_in: string; monthly_fee_centavos: number; profiles: { name: string } | null };
+type Dues = {
+  membership_id: string; house_name: string;
+  charged_centavos: number; paid_centavos: number; owed_centavos: number; advance_centavos: number;
+};
+type Past = { id: string; moved_out_on: string | null; boarding_houses: { name: string } | null };
+type Membership = {
+  id: string; move_in: string; monthly_fee_centavos: number;
+  boarding_houses: { name: string; profiles: { name: string } | null } | null;
+};
+
+export default function Home() {
+  const { t, i18n } = useTranslation();
+  const router = useRouter();
+  const [rows, setRows] = useState<Pay[]>([]);
+  const [houses, setHouses] = useState<Membership[]>([]);
+  const [owned, setOwned] = useState<HouseRow[]>([]);
+  const [roster, setRoster] = useState<Roster[]>([]);
+  const [dues, setDues] = useState<Dues[] | null>(null); // null = not loaded or my_dues unavailable
+  const [role, setRole] = useState<string | null>(null);
+  const [past, setPast] = useState<Past[]>([]);
+  const [owedBy, setOwedBy] = useState<Record<string, number>>({});
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) { await supabase.auth.signOut(); return; }
+    const r = await supabase.from('profiles').select('role').eq('id', data.user.id).single();
+    const myRole = r.data?.role ?? 'boarder';
+    setRole(myRole);
+
+    if (myRole === 'boarder') { // RLS already limits this to the boarder's own rows.
+      const m = await supabase.from('memberships')
+        .select('id, move_in, monthly_fee_centavos, boarding_houses(name, profiles(name))')
+        .eq('status', 'active').order('move_in', { ascending: false });
+      setHouses((m.data ?? []) as unknown as Membership[]);
+
+      // Real dues: charges minus payments, computed in the database (migration 005).
+      const d = await supabase.rpc('my_dues');
+      setDues(d.error ? null : ((d.data ?? []) as Dues[]).map(x => ({
+        ...x,
+        charged_centavos: Number(x.charged_centavos), paid_centavos: Number(x.paid_centavos),
+        owed_centavos: Number(x.owed_centavos), advance_centavos: Number(x.advance_centavos),
+      })));
+
+      // Archived houses stay visible to the boarder who owns them.
+      const o = await supabase.from('memberships')
+        .select('id, moved_out_on, boarding_houses(name)')
+        .eq('status', 'archived').order('moved_out_on', { ascending: false });
+      setPast((o.data ?? []) as unknown as Past[]);
+    }
+
+    if (myRole === 'landlord') { // RLS returns only this landlord's houses and active boarders.
+      setOwned(await myHouses());
+      const b = await supabase.from('memberships')
+        .select('id, house_id, move_in, monthly_fee_centavos, profiles!boarder_id(name)')
+        .eq('status', 'active').order('move_in', { ascending: false });
+      const list = (b.data ?? []) as unknown as Roster[];
+      setRoster(list);
+
+      // Paid / owes status per boarder, from the database.
+      const map: Record<string, number> = {};
+      for (const h of Array.from(new Set(list.map(x => x.house_id)))) {
+        const d = await supabase.rpc('house_dues', { p_house: h });
+        ((d.data ?? []) as any[]).forEach(x => { map[x.membership_id] = Number(x.owed_centavos); });
+      }
+      setOwedBy(map);
+    }
+
+    const p = await supabase.from('payments').select('id, amount_centavos, paid_at, status')
+      .order('paid_at', { ascending: false }).limit(50);
+    setRows((p.data ?? []) as Pay[]);
+  }, []);
+
+  // Reload every time the screen is focused, so it refreshes after joining a house or recording a payment.
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+
+  const isLandlord = role === 'landlord';
+  const monthlyTotal = houses.reduce((a, h) => a + h.monthly_fee_centavos, 0);
+  const owedTotal = (dues ?? []).reduce((a, d) => a + d.owed_centavos, 0);
+  const advanceTotal = (dues ?? []).reduce((a, d) => a + d.advance_centavos, 0);
+  const duesFor = (membershipId: string) => dues?.find(d => d.membership_id === membershipId);
+  const locale = i18n.language === 'tl' ? 'fil-PH' : 'en-PH';
+
+  // Landlord overview: group boarders by house (houses with no boarders still show).
+  const groups = owned.map(h => ({ house: h, boarders: roster.filter(b => b.house_id === h.id) }));
+  const orphan = roster.filter(b => !owned.some(h => h.id === b.house_id));
+  if (orphan.length) groups.push({ house: { id: 'other', name: '—' }, boarders: orphan });
+
+  async function askMoveOut(b: Roster) {
+    const owed = owedBy[b.id] ?? 0;
+    const warn = owed > 0
+      ? t('moveout.owes', 'This boarder still owes {{amt}}.', { amt: peso(owed) }) + '\n\n' : '';
+    const ok = await confirmAsync(
+      t('moveout.title', 'Move out this boarder?'),
+      warn + t('moveout.body', 'Their records will be archived and hidden from you. They can still see their own records.'),
+      t('moveout.confirm', 'Move out'), t('cancel', 'Cancel'));
+    if (!ok) return;
+    const { error } = await supabase.rpc('move_out', { p_membership: b.id });
+    if (error) notice(t('amen.saveFail', 'Could not save. Try again.'));
+    else load();
+  }
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top', 'left', 'right']}>
+      <ScrollView contentContainerStyle={s.screen}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
+        <View style={s.bar}>
+          <Text style={s.brand}>BaHAI</Text>
+          <View style={{ flexDirection: 'row', gap: 16 }}>
+            <Pressable accessibilityRole="button" style={s.lang} onPress={() => i18n.changeLanguage(i18n.language === 'en' ? 'tl' : 'en')}>
+              <Text style={s.muted}>{i18n.language === 'en' ? 'EN · tl' : 'en · TL'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={s.lang} onPress={() => supabase.auth.signOut()}>
+              <Text style={s.muted}>{t('logout', 'Log out')}</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {isLandlord && (
+          <>
+            <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/invite')}>
+              <Text style={s.btnT}>{t('invite.title', 'Invite a boarder')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/amenities')}>
+              <Text style={s.btnGhostT}>{t('amen.title', 'Rent settings')}</Text>
+            </Pressable>
+
+            {owned.length === 0 && <Text style={s.muted}>{t('invite.noHouse', 'No boarding house yet. Ask the admin.')}</Text>}
+            {groups.map(({ house, boarders }) => {
+              const unpaid = boarders.filter(b => (owedBy[b.id] ?? 0) > 0).length;
+              return (
+                <View key={house.id} style={{ gap: 8 }}>
+                  <Text style={s.h}>{house.name}</Text>
+                  <Text style={s.muted}>
+                    {t('home.boarders', 'Boarders')}: {boarders.length}  ·  {t('home.paidCount', 'Paid')}: {boarders.length - unpaid}  ·  {t('home.unpaidCount', 'Unpaid')}: {unpaid}
+                  </Text>
+                  {boarders.length === 0 && <Text style={s.muted}>{t('home.noBoarders', 'No boarders yet. Create an invite code.')}</Text>}
+                  {boarders.map(b => (
+                    <Pressable key={b.id} accessibilityRole="button" style={s.card}
+                      onPress={() => router.push({ pathname: '/record', params: {
+                        membership: b.id, fee: String(b.monthly_fee_centavos), name: b.profiles?.name ?? '' } })}>
+                      <Text style={s.hs}>{b.profiles?.name ?? '—'}</Text>
+                      <Text style={s.body}>{t('home.fee', 'Monthly fee')}: {peso(b.monthly_fee_centavos)}</Text>
+                      <Text style={s.muted}>{t('home.moveIn', 'Move-in')}: {new Date(b.move_in).toLocaleDateString(locale)}</Text>
+                      {owedBy[b.id] !== undefined && (
+                        <Text style={[s.chip, owedBy[b.id] > 0 && s.warn, { alignSelf: 'flex-start' }]}>
+                          {owedBy[b.id] > 0 ? `${t('home.owes', 'Owes')} ${peso(owedBy[b.id])}` : t('home.paidUp', 'Paid up')}
+                        </Text>
+                      )}
+                      <View style={s.cardRow}>
+                        <Text style={s.link}>{t('record.title', 'Record a payment')}</Text>
+                        <Pressable accessibilityRole="button" hitSlop={8} style={s.lang} onPress={() => askMoveOut(b)}>
+                          <Text style={s.danger}>{t('moveout.action', 'Move out')}</Text>
+                        </Pressable>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              );
+            })}
+          </>
+        )}
+
+        {role === 'boarder' && houses.length === 0 && (
+          <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/join')}>
+            <Text style={s.btnT}>{t('join.title', 'Join a boarding house')}</Text>
+          </Pressable>
+        )}
+
+        {role === 'boarder' && houses.length > 0 && (
+          <>
+            {dues ? (
+              <View style={s.card}>
+                <Text style={s.muted}>{t('youOwe', 'You owe')}</Text>
+                <Text style={s.big}>{peso(owedTotal)}</Text>
+                {advanceTotal > 0 && (
+                  <Text style={s.muted}>{t('home.advance', 'Paid in advance')}: {peso(advanceTotal)}</Text>
+                )}
+              </View>
+            ) : (
+              <View style={s.card}>
+                <Text style={s.muted}>{t('home.monthly', 'Monthly rent')}</Text>
+                <Text style={s.big}>{peso(monthlyTotal)}</Text>
+              </View>
+            )}
+            <Text style={s.h}>{t('home.myHouses', 'My boarding houses')}</Text>
+            {houses.map(h => (
+              <View key={h.id} style={s.card}>
+                <Text style={s.hs}>{h.boarding_houses?.name ?? '—'}</Text>
+                {h.boarding_houses?.profiles?.name
+                  ? <Text style={s.muted}>{t('home.landlord', 'Landlord')}: {h.boarding_houses.profiles.name}</Text> : null}
+                <Text style={s.body}>{t('home.moveIn', 'Move-in')}: {new Date(h.move_in).toLocaleDateString(locale)}</Text>
+                <Text style={s.body}>{t('home.fee', 'Monthly fee')}: {peso(h.monthly_fee_centavos)}</Text>
+                {duesFor(h.id) && (
+                  <Text style={s.body}>{t('youOwe', 'You owe')}: {peso(duesFor(h.id)!.owed_centavos)}</Text>
+                )}
+              </View>
+            ))}
+            <Pressable accessibilityRole="button" style={s.lang} onPress={() => router.push('/join')}>
+              <Text style={s.link}>{t('join.another', 'Join another boarding house')}</Text>
+            </Pressable>
+          </>
+        )}
+
+        {role === 'boarder' && past.length > 0 && (
+          <>
+            <Text style={s.h}>{t('home.past', 'Past boarding houses')}</Text>
+            {past.map(p => (
+              <View key={p.id} style={s.card}>
+                <Text style={s.hs}>{p.boarding_houses?.name ?? '—'}</Text>
+                {p.moved_out_on
+                  ? <Text style={s.muted}>{t('home.movedOut', 'Moved out')}: {new Date(p.moved_out_on).toLocaleDateString(locale)}</Text> : null}
+              </View>
+            ))}
+          </>
+        )}
+
+        <Text style={s.h}>{t('recent')}</Text>
+        {rows.length === 0 && <Text style={s.muted}>{t('home.noPayments', 'No payments recorded yet.')}</Text>}
+        {rows.map(item => (
+          <Pressable key={item.id} accessibilityRole="button" style={s.li}
+            onPress={() => router.push({ pathname: '/receipt', params: { id: item.id } })}>
+            <Text style={s.body}>{new Date(item.paid_at).toLocaleDateString(locale)}  {peso(item.amount_centavos)}</Text>
+            <Text style={[s.chip, item.status === 'pending' && s.warn]}>{item.status === 'confirmed' ? t('paid') : t('confirm')}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.paper },
+  screen: { padding: 16, paddingBottom: 40, gap: 12 },
+  bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brand: { fontSize: 22, fontWeight: '800', color: colors.accent },
+  lang: { minHeight: tap, justifyContent: 'center' },
+  btn: { minHeight: tap, borderRadius: radius, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  btnT: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  btnGhost: { minHeight: tap, borderRadius: radius, borderWidth: 1, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  btnGhostT: { color: colors.accent, fontSize: 16, fontWeight: '600' },
+  card: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 4 },
+  cardRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  big: { fontSize: 30, fontWeight: '700', color: colors.ink },
+  h: { fontSize: 17, fontWeight: '700', color: colors.ink, marginTop: 8 }, hs: { fontSize: 18, fontWeight: '700', color: colors.ink },
+  body: { fontSize: 16, color: colors.ink }, muted: { fontSize: 13, color: colors.muted },
+  link: { fontSize: 15, fontWeight: '500', color: colors.accent }, danger: { fontSize: 15, fontWeight: '500', color: colors.warn },
+  li: { minHeight: tap, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.line },
+  chip: { fontSize: 13, fontWeight: '500', color: colors.accent, backgroundColor: colors.accentSoft, paddingHorizontal: 10, paddingVertical: 2, borderRadius: 99, overflow: 'hidden' },
+  warn: { color: colors.warn, backgroundColor: colors.warnSoft },
+});

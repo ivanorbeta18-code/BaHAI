@@ -1,0 +1,78 @@
+{
+  "expo": {
+    "name": "BaHAI",
+    "slug": "bahai",
+    "owner": "ivanorbs",
+    "scheme": "bahai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "primaryColor": "#2F6F5E",
+    "description": "BaHAI - boarding house rent, dues and itemized digital receipts for boarders and landlords.",
+    "plugins": [
+      "expo-localization",
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/adaptive-icon.png",
+          "color": "#2F6F5E"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#2F6F5E"
+        }
+      ]
+    ],
+    "ios": {
+      "bundleIdentifier": "com.ivanorbs.bahai",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": [
+          "en",
+          "fil"
+        ],
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.ivanorbs.bahai",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2F6F5E"
+      },
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "softwareKeyboardLayoutMode": "pan"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "name": "BaHAI",
+      "shortName": "BaHAI",
+      "themeColor": "#2F6F5E",
+      "backgroundColor": "#FFFFFF"
+    },
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f13ebb23-a7e0-42d1-a819-c8d296494a8e"
+      }
+    }
+  }
+}

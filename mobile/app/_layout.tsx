@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react';
+import { Platform, View, StyleSheet } from 'react-native';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../src/lib/supabase';
+import '../src/i18n';
+import { registerPush } from '../src/lib/push';
+import { colors } from '../src/theme';
+
+// Keep the green splash up until we know whether the user is signed in.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+export default function RootLayout() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (session === undefined) return; // still loading
+    SplashScreen.hideAsync().catch(() => {});
+    const inAuth = segments[0] === '(auth)';
+    if (!session && !inAuth) router.replace('/sign-in');
+    else if (session && inAuth) router.replace('/');
+  }, [session, segments]);
+
+  // Save this phone's push token once the user is signed in.
+  useEffect(() => { if (session) registerPush(); }, [session]);
+
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
+      {/* On a computer browser the app sits in a centered phone-width column. */}
+      <View style={s.page}>
+      <View style={s.column}>
+      {session === undefined ? null : (
+        // Native stack: iOS swipe-back gesture and Android back button work on every screen.
+        <Stack screenOptions={{
+          headerShown: false,
+          gestureEnabled: true,
+          contentStyle: { backgroundColor: colors.paper },
+          animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom',
+        }}>
+          <Stack.Screen name="index" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="(auth)" options={{ gestureEnabled: false }} />
+        </Stack>
+      )}
+      </View>
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+const web = Platform.OS === 'web';
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: web ? colors.surface : colors.paper },
+  column: web
+    ? { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center', backgroundColor: colors.paper,
+        borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.line }
+    : { flex: 1 },
+});
