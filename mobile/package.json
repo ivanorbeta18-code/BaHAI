@@ -13,7 +13,8 @@
     "build:ios": "eas build --platform ios --profile preview",
     "build:ios-sim": "eas build --platform ios --profile ios-simulator",
     "build:all": "eas build --platform all --profile production",
-    "submit:ios": "eas submit --platform ios --latest"
+    "submit:ios": "eas submit --platform ios --latest",
+    "test": "node --test src/lib/money.test.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",

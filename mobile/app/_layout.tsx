@@ -8,6 +8,8 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../src/lib/supabase';
 import '../src/i18n';
 import { registerPush } from '../src/lib/push';
+import { initLang, syncProfileLang } from '../src/lib/lang';
+import { PRIVACY_VERSION, onPrivacyAccepted } from '../src/lib/privacy';
 import { colors } from '../src/theme';
 
 // Keep the green splash up until we know whether the user is signed in.
@@ -15,11 +17,13 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [needsConsent, setNeedsConsent] = useState(false);
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    // Load the saved language first so the first screen already shows in English or Tagalog.
+    initLang().finally(() => supabase.auth.getSession().then(({ data }) => setSession(data.session)));
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -28,12 +32,24 @@ export default function RootLayout() {
     if (session === undefined) return; // still loading
     SplashScreen.hideAsync().catch(() => {});
     const inAuth = segments[0] === '(auth)';
-    if (!session && !inAuth) router.replace('/sign-in');
+    const onPrivacy = segments[0] === 'privacy';
+    if (!session && !inAuth && !onPrivacy) router.replace('/sign-in');
+    else if (session && needsConsent && !onPrivacy) router.replace({ pathname: '/privacy', params: { accept: '1' } });
     else if (session && inAuth) router.replace('/');
-  }, [session, segments]);
+  }, [session, segments, needsConsent]);
+
+  // Data Privacy Act: a signed-in user who has not agreed to the current notice is asked first.
+  useEffect(() => {
+    if (!session) { setNeedsConsent(false); return; }
+    let live = true;
+    supabase.from('profiles').select('privacy_version').eq('id', session.user.id).single()
+      .then(({ data, error }) => { if (live && !error) setNeedsConsent(data?.privacy_version !== PRIVACY_VERSION); });
+    return () => { live = false; };
+  }, [session?.user.id]);
+  useEffect(() => onPrivacyAccepted(() => setNeedsConsent(false)), []);
 
   // Save this phone's push token once the user is signed in.
-  useEffect(() => { if (session) registerPush(); }, [session]);
+  useEffect(() => { if (session) { registerPush(); syncProfileLang().catch(() => {}); } }, [session]);
 
   return (
     <SafeAreaProvider>

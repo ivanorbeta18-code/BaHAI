@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../../components/ui';
+import { LanguageToggle } from '../../components/LanguageToggle';
 
 export default function SignIn() {
   const { t } = useTranslation();
@@ -30,6 +31,7 @@ export default function SignIn() {
 
   return (
     <Screen>
+      <LanguageToggle />
       <Title>{t('auth.signIn', 'Log in')}</Title>
       <Body>{t('auth.signInBody', 'Welcome back to BaHAI.')}</Body>
       <Field label={t('auth.email', 'Email')} value={email} onChangeText={setEmail}

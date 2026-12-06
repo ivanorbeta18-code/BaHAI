@@ -15,6 +15,7 @@ export default function Notes() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [me, setMe] = useState<string | null>(null);
   const [role, setRole] = useState<string>('boarder');
+  const [canWrite, setCanWrite] = useState(true);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,6 +29,9 @@ export default function Notes() {
       const r = await supabase.from('profiles').select('role').eq('id', uid).single();
       setRole(r.data?.role ?? 'boarder');
     }
+    const pm = await supabase.from('payments').select('memberships(status, boarder_id)').eq('id', id).single();
+    const mem = (pm.data as any)?.memberships as { status: string; boarder_id: string } | null;
+    setCanWrite(!mem || mem.boarder_id === uid || mem.status === 'active');
     const n = await supabase.from('payment_notes').select('id, author_id, body, created_at')
       .eq('payment_id', id).order('created_at', { ascending: true });
     setNotes((n.data ?? []) as Note[]);
@@ -62,10 +66,16 @@ export default function Notes() {
           <Text style={s.text}>{n.body}</Text>
         </View>
       ))}
-      <Field label={t('notes.write', 'Your message')} value={text} onChangeText={setText}
-        autoCapitalize="sentences" multiline maxLength={500} />
-      <ErrorText>{error}</ErrorText>
-      <Button title={t('notes.send', 'Send')} onPress={onSend} loading={loading} />
+      {canWrite ? (
+        <>
+          <Field label={t('notes.write', 'Your message')} value={text} onChangeText={setText}
+            autoCapitalize="sentences" multiline maxLength={500} />
+          <ErrorText>{error}</ErrorText>
+          <Button title={t('notes.send', 'Send')} onPress={onSend} loading={loading} />
+        </>
+      ) : (
+        <Body>{t('notes.readOnly', 'This boarder has moved out, so these messages are read-only.')}</Body>
+      )}
       <Button variant="ghost" title={t('auth.back', 'Back')} onPress={() => router.back()} />
     </Screen>
   );

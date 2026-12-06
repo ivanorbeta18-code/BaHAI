@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { myHouses, type HouseRow } from '../src/lib/houses';
 import { confirmAsync, notice } from '../src/lib/confirm';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { colors, radius, tap, peso } from '../src/theme';
 
 type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
@@ -139,10 +140,8 @@ export default function Home() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
         <View style={s.bar}>
           <Text style={s.brand}>BaHAI</Text>
-          <View style={{ flexDirection: 'row', gap: 16 }}>
-            <Pressable accessibilityRole="button" style={s.lang} onPress={() => i18n.changeLanguage(i18n.language === 'en' ? 'tl' : 'en')}>
-              <Text style={s.muted}>{i18n.language === 'en' ? 'EN · tl' : 'en · TL'}</Text>
-            </Pressable>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <LanguageToggle />
             <Pressable accessibilityRole="button" style={s.lang} onPress={() => supabase.auth.signOut()}>
               <Text style={s.muted}>{t('logout', 'Log out')}</Text>
             </Pressable>

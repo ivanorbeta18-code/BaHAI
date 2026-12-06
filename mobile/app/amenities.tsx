@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { peso } from '../src/theme';
+import { parsePesos } from '../src/lib/money';
 import { manilaToday } from '../src/lib/dates';
 import { myHouses, type HouseRow } from '../src/lib/houses';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
@@ -50,15 +51,15 @@ export default function Amenities() {
 
   async function onAdd() {
     setError(null);
-    const pesos = parseFloat(price);
+    const priceC = parsePesos(price);
     if (!house) return setError(t('invite.noHouse', 'No boarding house yet. Ask the admin.'));
     if (!name.trim()) return setError(t('amen.nameReq', 'Enter the amenity name.'));
-    if (!(pesos >= 0)) return setError(t('amen.priceBad', 'Enter the monthly price.'));
+    if (priceC === null) return setError(t('amen.priceBad', 'Enter the monthly price.'));
     setLoading(true);
     // Manila date (UTC+8) so a new amenity starts in the right month.
     const today = manilaToday();
     const { error } = await supabase.from('amenities').upsert(
-      { house_id: house.id, name: name.trim(), price_centavos: Math.round(pesos * 100), active: true, starts_on: today },
+      { house_id: house.id, name: name.trim(), price_centavos: priceC, active: true, starts_on: today },
       { onConflict: 'house_id,name' });
     setLoading(false);
     if (error) return setError(t('amen.saveFail', 'Could not save. Try again.'));

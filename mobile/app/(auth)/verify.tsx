@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../../components/ui';
+import { LanguageToggle } from '../../components/LanguageToggle';
 
 export default function Verify() {
   const { t } = useTranslation();
@@ -32,6 +33,7 @@ export default function Verify() {
 
   return (
     <Screen>
+      <LanguageToggle />
       <Title>{t('auth.verifyTitle', 'Enter your code')}</Title>
       <Body>{t('auth.verifyBody', 'We sent a 6-digit code to {{email}}.', { email })}</Body>
       <Field label={t('auth.code', 'Code')} value={code} onChangeText={setCode}

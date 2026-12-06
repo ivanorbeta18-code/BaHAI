@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { peso } from '../src/theme';
+import { buildItems, centavosToInput, totalOf } from '../src/lib/money';
 import { notifyAmendment } from '../src/lib/notify';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
 
@@ -20,20 +21,20 @@ export default function Amend() {
   useEffect(() => { (async () => {
     const { data } = await supabase.from('receipt_items').select('label, amount_centavos').eq('payment_id', id);
     const rows = data ?? [];
-    setLines(rows.map(r => ({ label: r.label, amount: (r.amount_centavos / 100).toString() })));
+    setLines(rows.map(r => ({ label: r.label, amount: centavosToInput(r.amount_centavos) })));
     setOldTotal(rows.reduce((a, r) => a + r.amount_centavos, 0));
   })(); }, [id]);
 
-  const toCentavos = (v: string) => Math.round(parseFloat(v) * 100);
-  const total = lines.reduce((a, l) => a + (toCentavos(l.amount) > 0 ? toCentavos(l.amount) : 0), 0);
+  const total = totalOf(lines.map(l => l.amount));
   const setLine = (i: number, patch: Partial<Line>) =>
     setLines(ls => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 
   async function onSave() {
     setError(null);
-    const items = lines.map(l => ({ label: l.label.trim(), amount_centavos: toCentavos(l.amount) }));
-    if (items.some(i => !i.label || !(i.amount_centavos > 0)))
+    const built = buildItems(lines);
+    if (!built.ok)
       return setError(t('record.badItem', 'Every item needs a name and an amount above zero.'));
+    const items = built.items;
     setLoading(true);
     const { error } = await supabase.rpc('amend_payment', { p_id: id, p_items: items });
     setLoading(false);

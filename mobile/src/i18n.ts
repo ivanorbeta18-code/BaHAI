@@ -212,6 +212,20 @@ const tl = {
     boarder: 'Boarder',
     question: 'Tanungin ang halagang ito',
     open: 'Mga mensahe',
+    readOnly: 'Umalis na ang boarder na ito, kaya basa na lang ang mga mensaheng ito.',
+  },
+
+  privacy: {
+    title: 'Paunawa sa privacy',
+    askBody: 'Basahin kung paano ginagamit ng BaHAI ang personal na datos mo. Kailangan mong pumayag para magamit pa ang app.',
+    contact: 'Kontak tungkol sa datos mo',
+    version: 'Bersyon',
+    agree: 'Pumapayag ako',
+    decline: 'Hindi ako pumapayag, mag-log out',
+    fail: 'Hindi na-save. Tingnan ang koneksyon at subukan ulit.',
+    mustAgree: 'Pumayag muna sa paunawa sa privacy para makagawa ng account.',
+    agreeLine: 'Nabasa ko at pumapayag ako sa paunawa sa privacy.',
+    read: 'Basahin ang paunawa sa privacy',
   },
 };
 
