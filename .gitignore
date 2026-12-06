@@ -6,3 +6,6 @@ _to_delete/
 how --stat HEAD
 node_modules/
 .vercel/
+
+# agent scratch
+.superpowers/
