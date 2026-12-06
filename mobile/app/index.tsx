@@ -32,6 +32,8 @@ export default function Home() {
   const [past, setPast] = useState<Past[]>([]);
   const [owedBy, setOwedBy] = useState<Record<string, number>>({});
   const [refreshing, setRefreshing] = useState(false);
+  const [wantsLandlord, setWantsLandlord] = useState(false);
+  const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.auth.getUser();
@@ -39,6 +41,23 @@ export default function Home() {
     const r = await supabase.from('profiles').select('role').eq('id', data.user.id).single();
     const myRole = r.data?.role ?? 'boarder';
     setRole(myRole);
+    setWantsLandlord(data.user.user_metadata?.wants_role === 'landlord');
+
+    if (myRole === 'admin') { // Admin-only RPCs check the role inside the database.
+      const [u, h, q] = await Promise.all([
+        supabase.rpc('admin_users'),
+        supabase.from('boarding_houses').select('id', { count: 'exact', head: true }),
+        supabase.rpc('admin_archive_requests'),
+      ]);
+      const users = (u.data ?? []) as { role: string; wants_landlord: boolean }[];
+      setAdmin({
+        users: users.length,
+        landlords: users.filter(x => x.role === 'landlord').length,
+        waiting: users.filter(x => x.role === 'boarder' && x.wants_landlord).length,
+        houses: h.count ?? 0,
+        pending: ((q.data ?? []) as { status: string }[]).filter(x => x.status === 'pending').length,
+      });
+    }
 
     if (myRole === 'boarder') { // RLS already limits this to the boarder's own rows.
       const m = await supabase.from('memberships')
@@ -138,6 +157,9 @@ export default function Home() {
             <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/amenities')}>
               <Text style={s.btnGhostT}>{t('amen.title', 'Rent settings')}</Text>
             </Pressable>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/archive')}>
+              <Text style={s.btnGhostT}>{t('arch.title', 'Past boarders')}</Text>
+            </Pressable>
 
             {owned.length === 0 && <Text style={s.muted}>{t('invite.noHouse', 'No boarding house yet. Ask the admin.')}</Text>}
             {groups.map(({ house, boarders }) => {
@@ -173,6 +195,30 @@ export default function Home() {
               );
             })}
           </>
+        )}
+
+        {role === 'admin' && (
+          <>
+            <Text style={s.h}>{t('admin.title', 'Admin')}</Text>
+            <View style={s.card}>
+              <Text style={s.body}>{t('admin.statUsers', 'Users')}: {admin.users}  ·  {t('admin.statLandlords', 'Landlords')}: {admin.landlords}  ·  {t('admin.houses', 'Boarding houses')}: {admin.houses}</Text>
+            </View>
+            <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/admin-users')}>
+              <Text style={s.btnT}>{t('admin.users', 'Users and roles')}{admin.waiting ? `  (${admin.waiting})` : ''}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-houses')}>
+              <Text style={s.btnGhostT}>{t('admin.houses', 'Boarding houses')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-archive')}>
+              <Text style={s.btnGhostT}>{t('admin.archive', 'Archive access requests')}{admin.pending ? `  (${admin.pending})` : ''}</Text>
+            </Pressable>
+          </>
+        )}
+
+        {role === 'boarder' && wantsLandlord && houses.length === 0 && (
+          <View style={[s.card, { backgroundColor: colors.warnSoft }]}>
+            <Text style={s.body}>{t('home.landlordWait', 'Your landlord account is waiting for the admin. You can still use BaHAI as a boarder meanwhile.')}</Text>
+          </View>
         )}
 
         {role === 'boarder' && houses.length === 0 && (

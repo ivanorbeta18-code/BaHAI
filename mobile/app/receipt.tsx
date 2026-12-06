@@ -21,7 +21,7 @@ export default function Receipt() {
   useFocusEffect(useCallback(() => { (async () => {
     const { data: u } = await supabase.auth.getUser();
     if (u.user) setRole((await supabase.from('profiles').select('role').eq('id', u.user.id).single()).data?.role ?? null);
-    setPay((await supabase.from('payments').select('*').eq('id', id).single()).data);
+    setPay((await supabase.from('payments').select('*, memberships(status)').eq('id', id).single()).data);
     setItems((await supabase.from('receipt_items').select('*').eq('payment_id', id)).data ?? []);
     setAmends((await supabase.from('payment_amendments').select('*').eq('payment_id', id)
       .order('changed_at', { ascending: false })).data ?? []);
@@ -75,7 +75,7 @@ export default function Receipt() {
           <Text style={s.muted}>{t('autoConfirm')}</Text>
         </>
       )}
-      {role === 'landlord' && (
+      {role === 'landlord' && pay.memberships?.status !== 'archived' && (
         <>
           <Text style={s.muted}>
             {pay.status === 'confirmed' ? t('receipt.confirmed', 'Confirmed by the boarder.') : t('receipt.waiting', 'Waiting for the boarder to confirm.')}

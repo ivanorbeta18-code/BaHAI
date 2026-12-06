@@ -11,5 +11,7 @@ Run locally (PowerShell)
     Invoke-RestMethod -Headers @{ Authorization = "Bearer YOUR_CRON_SECRET" } http://localhost:3000/api/cron/daily
 
 Deploy
-    Import the repo in Vercel, set Root Directory to the folder holding this project,
-    add SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET, then deploy.
+    Vercel project "bahai-backend" (root directory bahai-backend) is connected to GitHub: every push to main deploys.
+    SUPABASE_URL and CRON_SECRET are set. Add SUPABASE_SERVICE_ROLE_KEY yourself in
+    Vercel > bahai-backend > Settings > Environment Variables (type: Sensitive), then redeploy.
+    The daily cron (vercel.json) runs at 00:00 UTC = 8:00 AM Philippine time.

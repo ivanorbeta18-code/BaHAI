@@ -4,13 +4,13 @@ import type { HouseRow } from '../src/lib/houses';
 import { colors } from './ui';
 
 // Shown only when a landlord owns more than one boarding house.
-export function HousePicker({ houses, value, onChange }:
-  { houses: HouseRow[]; value: string | null; onChange: (id: string) => void }) {
+export function HousePicker({ houses, value, onChange, label }:
+  { houses: HouseRow[]; value: string | null; onChange: (id: string) => void; label?: string }) {
   const { t } = useTranslation();
-  if (houses.length < 2) return null;
+  if (houses.length < (label ? 1 : 2)) return null;
   return (
     <View style={{ gap: 6 }}>
-      <Text style={s.label}>{t('house.pick', 'Boarding house')}</Text>
+      <Text style={s.label}>{label ?? t('house.pick', 'Boarding house')}</Text>
       <View style={s.row}>
         {houses.map(h => {
           const on = h.id === value;

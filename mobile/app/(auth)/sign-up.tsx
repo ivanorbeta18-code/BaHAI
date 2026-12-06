@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../../components/ui';
+import { HousePicker } from '../../components/HousePicker';
 
 export default function SignUp() {
   const { t } = useTranslation();
@@ -10,6 +11,7 @@ export default function SignUp() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [wants, setWants] = useState<'boarder' | 'landlord'>('boarder');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -23,7 +25,7 @@ export default function SignUp() {
     const { error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { full_name: fullName.trim(), role: 'boarder' } },
+      options: { data: { full_name: fullName.trim(), wants_role: wants } },
     });
     setLoading(false);
     if (error) return setError(error.message);
@@ -40,6 +42,9 @@ export default function SignUp() {
         keyboardType="email-address" autoComplete="email" />
       <Field label={t('auth.password', 'Password')} value={password} onChangeText={setPassword}
         secureTextEntry autoComplete="new-password" />
+      <HousePicker label={t('auth.iam', 'I am a')} value={wants} onChange={v => setWants(v as 'boarder' | 'landlord')}
+        houses={[{ id: 'boarder', name: t('role.boarder', 'Boarder') }, { id: 'landlord', name: t('auth.landlordOpt', 'Landlord / landlady') }]} />
+      {wants === 'landlord' ? <Body>{t('auth.landlordNote', 'The admin checks landlord accounts and sets up your boarding house.')}</Body> : null}
       <ErrorText>{error}</ErrorText>
       <Button title={t('auth.signUp', 'Create account')} onPress={onSubmit} loading={loading} />
       <Button variant="ghost" title={t('auth.haveAccount', 'Already have an account? Log in')}

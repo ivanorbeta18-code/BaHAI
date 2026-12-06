@@ -48,7 +48,17 @@ phone-width app. Push notifications are phone-app only; everything else works th
 See `bahai-backend/README.md` (daily cron for 5-day auto-confirm and rent reminders, instant correction pushes).
 Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to the deployed backend URL.
 
+## 6. Admin (Feature 001)
+Admins use the same app (phone or web). Make an account an admin once in the Supabase SQL editor:
+
+    update profiles set role = 'admin'
+    where id = (select id from auth.users where email = 'admin-email@example.com');
+
+The admin home shows: **Users and roles** (make a user a landlord; people who chose "Landlord" at sign-up are
+listed first), **Boarding houses** (create a house for a landlord), and **Archive access requests**
+(grant a landlord 30 days of read-only access to one moved-out boarder's records, or deny).
+Landlords find moved-out boarders under **Past boarders** and request access there.
+Database changes for this live in `supabase/migrations/011_admin_archive.sql` and `012_lock_function_access.sql`.
+
 ## Notes
 - Money is integer centavos everywhere. Isolation is enforced by RLS, never by the UI.
-- `_to_delete/` holds stray duplicate files that were breaking the builds (mobile files inside the Next.js
-  `app/` folder and a copy of `src/lib` inside `mobile/app/`, which Expo Router treated as screens). Delete it when you're happy.
