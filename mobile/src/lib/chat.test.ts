@@ -6,7 +6,7 @@ import { canSendBody, isReadOnlyError, mergeMessages, sameChat, type Msg } from 
 const H = 'house-a';
 const M = 'membership-1';
 const msg = (id: string, created_at: string, membership_id: string | null = null): Msg => ({
-  id, house_id: H, membership_id, author_id: 'u1', body: id, payment_id: null,
+  id, house_id: H, membership_id, author_id: 'u1', author_name: 'Ana', body: id, payment_id: null,
   payment_amount_centavos: null, payment_paid_at: null, created_at,
 });
 

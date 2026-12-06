@@ -9,6 +9,7 @@ export type Msg = {
   house_id: string;
   membership_id: string | null;
   author_id: string;
+  author_name: string | null;
   body: string;
   payment_id: string | null;
   payment_amount_centavos: number | null;

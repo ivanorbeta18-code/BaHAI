@@ -329,6 +329,8 @@ begin
     perform pg_temp.ok(s, 'the landlord reads it', exists (select 1 from messages where id = mh));
     insert into messages (house_id, body) values (h, 'Noted, thanks') returning id into mp;
     perform pg_temp.ok(s, 'the landlord posts in the house chat', mp is not null);
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'members see who wrote each message', (select author_name from messages where id = mp) = 'Test Landlord');
     perform pg_temp.as_user(B2);
     perform pg_temp.ok(s, 'a moved-out boarder cannot read the house chat', not exists (select 1 from messages where id = mh));
     perform pg_temp.fails(s, 'a moved-out boarder cannot post',

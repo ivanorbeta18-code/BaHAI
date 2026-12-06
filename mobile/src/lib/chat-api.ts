@@ -2,7 +2,7 @@
 import { supabase } from './supabase';
 import { sameChat, type ChatRef, type ChatRow, type Msg } from './chat';
 
-const COLS = 'id, house_id, membership_id, author_id, body, payment_id, payment_amount_centavos, payment_paid_at, created_at';
+const COLS = 'id, house_id, membership_id, author_id, author_name, body, payment_id, payment_amount_centavos, payment_paid_at, created_at';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function forChat(q: any, ref: ChatRef): any {
