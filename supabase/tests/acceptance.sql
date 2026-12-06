@@ -413,6 +413,27 @@ begin
   exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
+  -- The push route calls claim_message_push (service role) before sending; true = send, false = skip.
+  s := 'F002 Push alerts are sent once';
+  begin
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, body) values (h, 'Push me once') returning id into mp;
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'the author''s first request sends', claim_message_push(mp, B1));
+    perform pg_temp.ok(s, 'repeating the request sends nothing', not claim_message_push(mp, B1));
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, body) values (h, 'Not yours to push') returning id into mp;
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'only the author can trigger it', not claim_message_push(mp, L));
+    update messages set created_at = now() - interval '3 minutes' where id = mp;
+    perform pg_temp.ok(s, 'old messages are never pushed', not claim_message_push(mp, B1));
+    insert into messages (house_id, author_id, body) values (h, B2, 'Old message from before move-out') returning id into mh;
+    perform pg_temp.ok(s, 'a moved-out boarder cannot push to the house', not claim_message_push(mh, B2));
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'the app cannot call it directly', format('select claim_message_push(%L, %L)', mp, B1), 'permission denied');
+  exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
   perform pg_temp.as_system();
 end $$;
 

@@ -35,6 +35,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const msg = m.data as any;
   if (!msg || msg.author_id !== u.user.id) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
 
+  // Once per message, only fresh messages, only while the author can still write there (migration 018).
+  const claim = await admin.rpc('claim_message_push', { p_message: msg.id, p_user: u.user.id });
+  if (claim.error || claim.data !== true) return NextResponse.json({ ok: true, sent: 0 });
+
   // Who is in this chat right now.
   const ids: string[] = [msg.boarding_houses.landlord_id];
   if (msg.membership_id) {
