@@ -59,6 +59,11 @@ export default function Chat() {
       stickToEnd.current = true;
       setMsgs(cur => mergeMessages(cur, [m]));
       markRead(ref);
+    }, () => {
+      // (Re)joined the live feed, e.g. after the phone slept: fetch anything sent while we were away.
+      loadMessages(ref, undefined, PAGE)
+        .then(latest => { if (!live) return; stickToEnd.current = true; setMsgs(cur => mergeMessages(cur, latest)); markRead(ref); })
+        .catch(() => {});
     });
     return () => { live = false; stop(); };
   }, [ref, t]));

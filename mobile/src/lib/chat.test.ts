@@ -1,7 +1,7 @@
 // Unit tests for the chat helpers. Run with `npm test` in mobile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canSendBody, isReadOnlyError, mergeMessages, sameChat, type Msg } from './chat.ts';
+import { canSendBody, isReadOnlyError, mergeMessages, sameChat, subscribeWith, type Msg } from './chat.ts';
 
 const H = 'house-a';
 const M = 'membership-1';
@@ -45,4 +45,51 @@ test('sameChat keeps house-chat and private messages apart', () => {
 test('isReadOnlyError spots a send refused by the access rules', () => {
   assert.equal(isReadOnlyError('new row violates row-level security policy for table "messages"'), true);
   assert.equal(isReadOnlyError('Failed to fetch'), false);
+});
+
+// A fake Supabase client that records the channel names and lets a test drive status changes and inserts.
+function fakeClient() {
+  const topics: string[] = [];
+  const removed: unknown[] = [];
+  let status: ((s: string) => void) | undefined;
+  let insert: ((p: { new: Msg }) => void) | undefined;
+  const client = {
+    channel(topic: string) {
+      topics.push(topic);
+      const ch = {
+        on(_e: string, _f: unknown, cb: (p: { new: Msg }) => void) { insert = cb; return ch; },
+        subscribe(cb?: (s: string) => void) { status = cb; return ch; },
+      };
+      return ch;
+    },
+    removeChannel(c: unknown) { removed.push(c); },
+  };
+  return { client, topics, removed, status: (s: string) => status?.(s), insert: (m: Msg) => insert?.({ new: m }) };
+}
+
+test('subscribeWith reloads every time the live connection is (re)joined', () => {
+  const f = fakeClient();
+  let resyncs = 0;
+  subscribeWith(f.client, { houseId: H, membershipId: null }, () => {}, () => { resyncs++; });
+  f.status('SUBSCRIBED'); f.status('CHANNEL_ERROR'); f.status('SUBSCRIBED');
+  assert.equal(resyncs, 2);
+});
+
+test('subscribeWith gives every subscription its own channel name', () => {
+  const f = fakeClient();
+  const ref = { houseId: H, membershipId: null };
+  subscribeWith(f.client, ref, () => {}, () => {});
+  subscribeWith(f.client, ref, () => {}, () => {});
+  assert.notEqual(f.topics[0], f.topics[1]);
+});
+
+test('subscribeWith ignores live messages from another chat and stops cleanly', () => {
+  const f = fakeClient();
+  const got: string[] = [];
+  const stop = subscribeWith(f.client, { houseId: H, membershipId: null }, m => got.push(m.id), () => {});
+  f.insert(msg('private', '2026-12-07T10:00:00Z', M));
+  f.insert(msg('house', '2026-12-07T10:01:00Z'));
+  stop();
+  assert.deepEqual(got, ['house']);
+  assert.equal(f.removed.length, 1);
 });

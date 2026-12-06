@@ -54,3 +54,29 @@ export function sameChat(m: Msg, ref: ChatRef): boolean {
 export function isReadOnlyError(message: string): boolean {
   return /row-level security/i.test(message);
 }
+
+// The parts of the Supabase client subscribeWith uses (so tests can pass a fake).
+type ChannelLike = {
+  on: (event: 'postgres_changes', filter: Record<string, string>, cb: (payload: { new: Msg }) => void) => ChannelLike;
+  subscribe: (cb?: (status: string) => void) => unknown;
+};
+type ClientLike = { channel: (topic: string) => ChannelLike; removeChannel: (channel: ChannelLike) => unknown };
+
+let subscriptionSeq = 0;
+
+/**
+ * Live updates for one chat. onResync runs every time the channel is (re)joined, including after the phone
+ * was asleep or offline, so the screen can reload what it missed. Each call uses its own channel name, so a
+ * quick close-and-reopen never gets back a channel that is still shutting down.
+ */
+export function subscribeWith(client: ClientLike, ref: ChatRef, onInsert: (m: Msg) => void, onResync: () => void): () => void {
+  const filter = ref.membershipId ? `membership_id=eq.${ref.membershipId}` : `house_id=eq.${ref.houseId}`;
+  subscriptionSeq += 1;
+  const channel = client
+    .channel(`chat:${ref.houseId}:${ref.membershipId ?? 'house'}:${subscriptionSeq}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter }, payload => {
+      if (sameChat(payload.new, ref)) onInsert(payload.new);
+    });
+  channel.subscribe(status => { if (status === 'SUBSCRIBED') onResync(); });
+  return () => { client.removeChannel(channel); };
+}

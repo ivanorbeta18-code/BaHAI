@@ -1,6 +1,6 @@
 // Database and live-update calls for the chats. Access rules live in the database (migration 016).
 import { supabase } from './supabase';
-import { sameChat, type ChatRef, type ChatRow, type Msg } from './chat';
+import { subscribeWith, type ChatRef, type ChatRow, type Msg } from './chat';
 
 const COLS = 'id, house_id, membership_id, author_id, author_name, body, payment_id, payment_amount_centavos, payment_paid_at, created_at';
 
@@ -28,17 +28,10 @@ export async function sendMessage(ref: ChatRef, body: string, paymentId?: string
   return data as Msg;
 }
 
-/** Calls onInsert for each new message in this chat. Returns a function that stops listening. */
-export function subscribeToChat(ref: ChatRef, onInsert: (m: Msg) => void): () => void {
-  const filter = ref.membershipId ? `membership_id=eq.${ref.membershipId}` : `house_id=eq.${ref.houseId}`;
-  const channel = supabase
-    .channel(`chat:${ref.houseId}:${ref.membershipId ?? 'house'}`)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter }, payload => {
-      const m = payload.new as Msg;
-      if (sameChat(m, ref)) onInsert(m);
-    })
-    .subscribe();
-  return () => { supabase.removeChannel(channel); };
+/** Calls onInsert for each new message in this chat, and onResync whenever the live connection (re)joins. */
+export function subscribeToChat(ref: ChatRef, onInsert: (m: Msg) => void, onResync: () => void): () => void {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return subscribeWith(supabase as any, ref, onInsert, onResync);
 }
 
 export async function myChats(): Promise<ChatRow[]> {
