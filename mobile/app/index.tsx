@@ -7,6 +7,8 @@ import { supabase } from '../src/lib/supabase';
 import { myHouses, type HouseRow } from '../src/lib/houses';
 import { confirmAsync, notice } from '../src/lib/confirm';
 import { LanguageToggle } from '../components/LanguageToggle';
+import { myChats } from '../src/lib/chat-api';
+import type { ChatRow } from '../src/lib/chat';
 import { colors, radius, tap, peso } from '../src/theme';
 
 type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
@@ -15,9 +17,9 @@ type Dues = {
   membership_id: string; house_name: string;
   charged_centavos: number; paid_centavos: number; owed_centavos: number; advance_centavos: number;
 };
-type Past = { id: string; moved_out_on: string | null; boarding_houses: { name: string } | null };
+type Past = { id: string; house_id: string; moved_out_on: string | null; boarding_houses: { name: string } | null };
 type Membership = {
-  id: string; move_in: string; monthly_fee_centavos: number;
+  id: string; house_id: string; move_in: string; monthly_fee_centavos: number;
   boarding_houses: { name: string; profiles: { name: string } | null } | null;
 };
 
@@ -32,6 +34,7 @@ export default function Home() {
   const [role, setRole] = useState<string | null>(null);
   const [past, setPast] = useState<Past[]>([]);
   const [owedBy, setOwedBy] = useState<Record<string, number>>({});
+  const [chats, setChats] = useState<ChatRow[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [wantsLandlord, setWantsLandlord] = useState(false);
   const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
@@ -62,7 +65,7 @@ export default function Home() {
 
     if (myRole === 'boarder') { // RLS already limits this to the boarder's own rows.
       const m = await supabase.from('memberships')
-        .select('id, move_in, monthly_fee_centavos, boarding_houses(name, profiles(name))')
+        .select('id, house_id, move_in, monthly_fee_centavos, boarding_houses(name, profiles(name))')
         .eq('status', 'active').order('move_in', { ascending: false });
       setHouses((m.data ?? []) as unknown as Membership[]);
 
@@ -76,7 +79,7 @@ export default function Home() {
 
       // Archived houses stay visible to the boarder who owns them.
       const o = await supabase.from('memberships')
-        .select('id, moved_out_on, boarding_houses(name)')
+        .select('id, house_id, moved_out_on, boarding_houses(name)')
         .eq('status', 'archived').order('moved_out_on', { ascending: false });
       setPast((o.data ?? []) as unknown as Past[]);
     }
@@ -98,6 +101,9 @@ export default function Home() {
       setOwedBy(map);
     }
 
+    // Chats with unread counts (Feature 002).
+    try { setChats(await myChats()); } catch { setChats([]); }
+
     const p = await supabase.from('payments').select('id, amount_centavos, paid_at, status')
       .order('paid_at', { ascending: false }).limit(50);
     setRows((p.data ?? []) as Pay[]);
@@ -113,6 +119,14 @@ export default function Home() {
   const owedTotal = (dues ?? []).reduce((a, d) => a + d.owed_centavos, 0);
   const advanceTotal = (dues ?? []).reduce((a, d) => a + d.advance_centavos, 0);
   const duesFor = (membershipId: string) => dues?.find(d => d.membership_id === membershipId);
+  const unreadIn = (houseId: string, membershipId: string | null) =>
+    chats.find(c => c.house_id === houseId && c.membership_id === membershipId)?.unread ?? 0;
+  const privateUnread = (houseId: string) =>
+    chats.filter(c => c.house_id === houseId && c.membership_id).reduce((a, c) => a + c.unread, 0);
+  const badge = (n: number) => (n > 0 ? `  (${n})` : '');
+  const openChat = (house: string, membership: string | null, title: string, readOnly = false) =>
+    router.push({ pathname: '/chat', params: {
+      house, title, ...(membership ? { membership } : {}), ...(readOnly ? { readOnly: '1' } : {}) } });
   const locale = i18n.language === 'tl' ? 'fil-PH' : 'en-PH';
 
   // Landlord overview: group boarders by house (houses with no boarders still show).
@@ -169,6 +183,17 @@ export default function Home() {
                   <Text style={s.muted}>
                     {t('home.boarders', 'Boarders')}: {boarders.length}  ·  {t('home.paidCount', 'Paid')}: {boarders.length - unpaid}  ·  {t('home.unpaidCount', 'Unpaid')}: {unpaid}
                   </Text>
+                  {house.id !== 'other' && (
+                    <View style={s.cardRow}>
+                      <Pressable accessibilityRole="button" style={s.lang} onPress={() => openChat(house.id, null, house.name)}>
+                        <Text style={s.link}>{t('chat.house', 'House chat')}{badge(unreadIn(house.id, null))}</Text>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" style={s.lang}
+                        onPress={() => router.push({ pathname: '/messages', params: { house: house.id, name: house.name } })}>
+                        <Text style={s.link}>{t('chat.messages', 'Messages')}{badge(privateUnread(house.id))}</Text>
+                      </Pressable>
+                    </View>
+                  )}
                   {boarders.length === 0 && <Text style={s.muted}>{t('home.noBoarders', 'No boarders yet. Create an invite code.')}</Text>}
                   {boarders.map(b => (
                     <Pressable key={b.id} accessibilityRole="button" style={s.card}
@@ -253,6 +278,16 @@ export default function Home() {
                 {duesFor(h.id) && (
                   <Text style={s.body}>{t('youOwe', 'You owe')}: {peso(duesFor(h.id)!.owed_centavos)}</Text>
                 )}
+                <View style={s.cardRow}>
+                  <Pressable accessibilityRole="button" style={s.lang}
+                    onPress={() => openChat(h.house_id, null, h.boarding_houses?.name ?? '')}>
+                    <Text style={s.link}>{t('chat.house', 'House chat')}{badge(unreadIn(h.house_id, null))}</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" style={s.lang}
+                    onPress={() => openChat(h.house_id, h.id, h.boarding_houses?.profiles?.name ?? t('home.landlord', 'Landlord'))}>
+                    <Text style={s.link}>{t('chat.messageLandlord', 'Message landlord')}{badge(unreadIn(h.house_id, h.id))}</Text>
+                  </Pressable>
+                </View>
               </View>
             ))}
             <Pressable accessibilityRole="button" style={s.lang} onPress={() => router.push('/join')}>
@@ -269,6 +304,10 @@ export default function Home() {
                 <Text style={s.hs}>{p.boarding_houses?.name ?? '—'}</Text>
                 {p.moved_out_on
                   ? <Text style={s.muted}>{t('home.movedOut', 'Moved out')}: {new Date(p.moved_out_on).toLocaleDateString(locale)}</Text> : null}
+                <Pressable accessibilityRole="button" style={s.lang}
+                  onPress={() => openChat(p.house_id, p.id, p.boarding_houses?.name ?? '', true)}>
+                  <Text style={s.link}>{t('chat.readOnlyList', 'Messages (read only)')}{badge(unreadIn(p.house_id, p.id))}</Text>
+                </Pressable>
               </View>
             ))}
           </>

@@ -3,6 +3,7 @@ import { Platform, View, StyleSheet } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../src/lib/supabase';
@@ -47,6 +48,17 @@ export default function RootLayout() {
     return () => { live = false; };
   }, [session?.user.id]);
   useEffect(() => onPrivacyAccepted(() => setNeedsConsent(false)), []);
+
+  // Tapping a chat alert opens that chat (phones only; the web app has no push).
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = Notifications.addNotificationResponseReceivedListener(r => {
+      const d = r.notification.request.content.data as { houseId?: string; membershipId?: string | null } | undefined;
+      if (d?.houseId) router.push({ pathname: '/chat', params: {
+        house: d.houseId, ...(d.membershipId ? { membership: d.membershipId } : {}) } });
+    });
+    return () => sub.remove();
+  }, [router]);
 
   // Save this phone's push token once the user is signed in.
   useEffect(() => { if (session) { registerPush(); syncProfileLang().catch(() => {}); } }, [session]);
