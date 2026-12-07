@@ -63,7 +63,7 @@ declare
   L2 uuid := '00000000-0000-4000-8000-00000000000c';
   B1 uuid := '00000000-0000-4000-8000-00000000000d';
   B2 uuid := '00000000-0000-4000-8000-00000000000e';
-  h uuid; h2 uuid; m1 uuid; m2 uuid; m3 uuid; p1 uuid; p_adv uuid; p_b2 uuid; req uuid;
+  h uuid; h2 uuid; m1 uuid; m2 uuid; m3 uuid; p1 uuid; p_adv uuid; p_b2 uuid; req uuid; mh uuid; mp uuid;
   code text; months int; due int; n bigint; t record; s text;
 begin
   -- Months charged so far for a November 2026 move-in (through the current month, Manila time).
@@ -226,8 +226,8 @@ begin
     perform pg_temp.ok(s, 'the correction is queued for a push alert', (select notified_at from payment_amendments where payment_id = p_adv) is null);
     perform pg_temp.as_user(B1);
     perform pg_temp.ok(s, 'boarder sees the correction history', exists (select 1 from payment_amendments where payment_id = p_adv));
-    insert into payment_notes (payment_id, body) values (p_adv, 'Why did this change?');
-    perform pg_temp.ok(s, 'boarder can ask about the payment', exists (select 1 from payment_notes where payment_id = p_adv));
+    insert into messages (house_id, membership_id, body, payment_id) values (h, m1, 'Why did this change?', p_adv);
+    perform pg_temp.ok(s, 'boarder can ask about the payment in the private chat', exists (select 1 from messages where payment_id = p_adv));
     begin
       delete from payment_amendments where payment_id = p_adv;
     exception when others then null;
@@ -235,7 +235,7 @@ begin
     perform pg_temp.ok(s, 'boarder cannot erase the history', exists (select 1 from payment_amendments where payment_id = p_adv));
     perform pg_temp.as_user(B2);
     perform pg_temp.ok(s, 'other boarders see neither history nor notes',
-      not exists (select 1 from payment_amendments where payment_id = p_adv) and not exists (select 1 from payment_notes where payment_id = p_adv));
+      not exists (select 1 from payment_amendments where payment_id = p_adv) and not exists (select 1 from messages where payment_id = p_adv));
   exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
@@ -308,12 +308,129 @@ begin
     perform pg_temp.ok(s, 'with a grant the landlord can read the records', exists (select 1 from payments where id = p_b2));
     perform pg_temp.fails(s, '...but cannot correct them',
       format('select amend_payment(%L, %L::jsonb)', p_b2, '[{"label":"Rent","amount_centavos":1}]'), 'not_found');
-    perform pg_temp.fails(s, '...or add notes',
-      format('insert into payment_notes (payment_id, body) values (%L, %L)', p_b2, 'hello'), 'row-level security');
+    perform pg_temp.fails(s, '...or write in that boarder''s private chat',
+      format('insert into messages (house_id, membership_id, body) values (%L, %L, %L)', h, m2, 'hello'), 'row-level security');
     perform pg_temp.as_system();
     update archive_access_requests set expires_at = now() - interval '1 minute' where id = req;
     perform pg_temp.as_user(L);
     perform pg_temp.ok(s, 'after the grant expires the records are hidden again', not exists (select 1 from payments where id = p_b2));
+  exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  ------------------------------------------------------------------
+  -- Feature 002. By now Boarder One lives in houses A (m1) and B (m3);
+  -- Boarder Two has moved out of house A (m2).
+  s := 'F002 House chat';
+  begin
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, body) values (h, 'Water is off tomorrow 8-10am') returning id into mh;
+    perform pg_temp.ok(s, 'a boarder posts in the house chat', mh is not null);
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the landlord reads it', exists (select 1 from messages where id = mh));
+    insert into messages (house_id, body) values (h, 'Noted, thanks') returning id into mp;
+    perform pg_temp.ok(s, 'the landlord posts in the house chat', mp is not null);
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'members see who wrote each message', (select author_name from messages where id = mp) = 'Test Landlord');
+    perform pg_temp.as_user(B2);
+    perform pg_temp.ok(s, 'a moved-out boarder cannot read the house chat', not exists (select 1 from messages where id = mh));
+    perform pg_temp.fails(s, 'a moved-out boarder cannot post',
+      format('insert into messages (house_id, body) values (%L, %L)', h, 'still here?'), 'row-level security');
+    perform pg_temp.as_user(L2);
+    perform pg_temp.ok(s, 'another landlord cannot read it', not exists (select 1 from messages where id = mh));
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'a blank message is refused',
+      format('insert into messages (house_id, body) values (%L, %L)', h, '   '), 'check constraint');
+    perform pg_temp.fails(s, 'a message over 1,000 characters is refused',
+      format('insert into messages (house_id, body) values (%L, %L)', h, repeat('x', 1001)), 'check constraint');
+    insert into messages (house_id, body) values (h2, 'Hello house B') returning id into mp;
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'chats of two houses never mix', not exists (select 1 from messages where id = mp));
+    perform pg_temp.as_user(B1);
+    begin
+      update messages set body = 'edited' where id = mh;
+    exception when others then null;
+    end;
+    perform pg_temp.ok(s, 'messages cannot be edited', (select body from messages where id = mh) = 'Water is off tomorrow 8-10am');
+    begin
+      delete from messages where id = mh;
+    exception when others then null;
+    end;
+    perform pg_temp.ok(s, 'messages cannot be deleted', exists (select 1 from messages where id = mh));
+  exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F002 Private chat';
+  begin
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, membership_id, body, payment_id) values (h, m1, 'Is this right?', p1) returning id into mp;
+    perform pg_temp.ok(s, 'a boarder asks about a payment privately', mp is not null);
+    perform pg_temp.ok(s, 'the payment card copies the amount',
+      (select payment_amount_centavos from messages where id = mp) = (select amount_centavos from payments where id = p1));
+    perform pg_temp.fails(s, 'another boarder''s payment cannot be attached',
+      format('insert into messages (house_id, membership_id, body, payment_id) values (%L, %L, %L, %L)', h, m1, 'sneaky', p_b2), 'payment_not_in_chat');
+    perform pg_temp.fails(s, 'a private chat must belong to that house',
+      format('insert into messages (house_id, membership_id, body) values (%L, %L, %L)', h, m3, 'wrong house'), 'row-level security');
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the landlord reads it', exists (select 1 from messages where id = mp));
+    insert into messages (house_id, membership_id, body) values (h, m1, 'Let me check') returning id into mh;
+    perform pg_temp.ok(s, 'the landlord replies privately', mh is not null);
+    perform pg_temp.as_user(B2);
+    perform pg_temp.ok(s, 'other boarders cannot read it', not exists (select 1 from messages where id = mp));
+    perform pg_temp.as_user(L2);
+    perform pg_temp.ok(s, 'other landlords cannot read it', not exists (select 1 from messages where id = mp));
+    perform pg_temp.as_system();
+    insert into messages (house_id, membership_id, author_id, body) values (h, m2, L, 'Sent before move-out') returning id into mh;
+    perform pg_temp.as_user(B2);
+    perform pg_temp.ok(s, 'after move-out the boarder still reads the private chat', exists (select 1 from messages where id = mh));
+    perform pg_temp.fails(s, '...but the boarder cannot send in it',
+      format('insert into messages (house_id, membership_id, body) values (%L, %L, %L)', h, m2, 'hi'), 'row-level security');
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'after move-out the landlord still reads the private chat', exists (select 1 from messages where id = mh));
+    perform pg_temp.fails(s, '...but the landlord cannot send in it',
+      format('insert into messages (house_id, membership_id, body) values (%L, %L, %L)', h, m2, 'hi'), 'row-level security');
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'old payment notes take no new messages',
+      format('insert into payment_notes (payment_id, body) values (%L, %L)', p1, 'hi'), 'row-level security');
+  exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F002 Chat list and unread counts';
+  begin
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the landlord has unread messages in the house chat',
+      coalesce((select unread from my_chats() where house_id = h and membership_id is null), 0) >= 1);
+    perform mark_chat_read(h, null);
+    perform pg_temp.ok(s, 'opening the chat clears the count',
+      (select unread from my_chats() where house_id = h and membership_id is null) = 0);
+    perform pg_temp.ok(s, 'the landlord''s list keeps the moved-out boarder, read only',
+      exists (select 1 from my_chats() where membership_id = m2 and read_only));
+    perform pg_temp.as_user(B2);
+    perform pg_temp.ok(s, 'a moved-out boarder keeps the private chat, read only',
+      exists (select 1 from my_chats() where house_id = h and membership_id = m2 and read_only));
+    perform pg_temp.ok(s, 'a moved-out boarder loses the house chat',
+      not exists (select 1 from my_chats() where house_id = h and membership_id is null));
+    perform pg_temp.fails(s, 'a chat without access cannot be marked read', format('select mark_chat_read(%L, null)', h2), 'not_allowed');
+  exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  -- The push route calls claim_message_push (service role) before sending; true = send, false = skip.
+  s := 'F002 Push alerts are sent once';
+  begin
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, body) values (h, 'Push me once') returning id into mp;
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'the author''s first request sends', claim_message_push(mp, B1));
+    perform pg_temp.ok(s, 'repeating the request sends nothing', not claim_message_push(mp, B1));
+    perform pg_temp.as_user(B1);
+    insert into messages (house_id, body) values (h, 'Not yours to push') returning id into mp;
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'only the author can trigger it', not claim_message_push(mp, L));
+    update messages set created_at = now() - interval '3 minutes' where id = mp;
+    perform pg_temp.ok(s, 'old messages are never pushed', not claim_message_push(mp, B1));
+    insert into messages (house_id, author_id, body) values (h, B2, 'Old message from before move-out') returning id into mh;
+    perform pg_temp.ok(s, 'a moved-out boarder cannot push to the house', not claim_message_push(mh, B2));
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'the app cannot call it directly', format('select claim_message_push(%L, %L)', mp, B1), 'permission denied');
   exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 

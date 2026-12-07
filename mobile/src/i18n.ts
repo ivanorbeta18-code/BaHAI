@@ -227,6 +227,27 @@ const tl = {
     agreeLine: 'Nabasa ko at pumapayag ako sa paunawa sa privacy.',
     read: 'Basahin ang paunawa sa privacy',
   },
+
+  chat: {
+    house: 'Chat ng bahay',
+    private: 'Pribadong chat',
+    messageLandlord: 'Mensahe sa may-ari',
+    messages: 'Mga mensahe',
+    readOnlyList: 'Mga mensahe (basa lang)',
+    movedOut: 'Umalis na (basa lang)',
+    none: 'Wala pang mensahe.',
+    question: 'Itanong ang halagang ito',
+    askBoarder: 'Mag-mensahe sa boarder tungkol dito',
+    earlier: 'Ipakita ang mas naunang mensahe',
+    emptyPrivate: 'Wala pang mensahe. Ikaw at ang kausap mo lang ang nakakakita ng chat na ito.',
+    emptyHouse: 'Wala pang mensahe. Nakikita ito ng lahat ng nakatira sa boarding house na ito.',
+    about: 'Tungkol sa: resibo',
+    remove: 'Alisin',
+    placeholder: 'Sumulat ng mensahe',
+    readOnly: 'Basa na lang pagkatapos umalis. Mababasa mo pa rin ang mga mensahe.',
+    loadFail: 'Hindi ma-load ang mga mensahe. Tingnan ang koneksyon.',
+    sendFail: 'Hindi naipadala. Tingnan ang koneksyon at subukan ulit.',
+  },
 };
 
 i18n.use(initReactI18next).init({ resources:{ en:{translation:en}, tl:{translation:tl} },

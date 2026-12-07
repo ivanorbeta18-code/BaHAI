@@ -21,7 +21,7 @@ export default function Receipt() {
   useFocusEffect(useCallback(() => { (async () => {
     const { data: u } = await supabase.auth.getUser();
     if (u.user) setRole((await supabase.from('profiles').select('role').eq('id', u.user.id).single()).data?.role ?? null);
-    setPay((await supabase.from('payments').select('*, memberships(status)').eq('id', id).single()).data);
+    setPay((await supabase.from('payments').select('*, memberships(status, house_id)').eq('id', id).single()).data);
     setItems((await supabase.from('receipt_items').select('*').eq('payment_id', id)).data ?? []);
     setAmends((await supabase.from('payment_amendments').select('*').eq('payment_id', id)
       .order('changed_at', { ascending: false })).data ?? []);
@@ -87,10 +87,16 @@ export default function Receipt() {
         </>
       )}
 
-      <Pressable accessibilityRole="button" style={s.link}
-        onPress={() => router.push({ pathname: '/notes', params: { id } })}>
-        <Text style={s.linkT}>{t('notes.title', 'Questions about this payment')}</Text>
-      </Pressable>
+      {pay.memberships?.house_id ? (
+        <Pressable accessibilityRole="button" style={s.link}
+          onPress={() => router.push({ pathname: '/chat', params: {
+            house: pay.memberships.house_id, membership: pay.membership_id, payment: id,
+            ...(pay.memberships.status === 'archived' ? { readOnly: '1' } : {}) } })}>
+          <Text style={s.linkT}>{role === 'landlord'
+            ? t('chat.askBoarder', 'Message the boarder about this')
+            : t('chat.question', 'Question this amount')}</Text>
+        </Pressable>
+      ) : null}
 
       {amends.length > 0 && (
         <View style={s.card}>
