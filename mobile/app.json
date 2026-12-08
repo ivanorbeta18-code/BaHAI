@@ -29,6 +29,19 @@
           "resizeMode": "contain",
           "backgroundColor": "#2F6F5E"
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "BaHAI uses the microphone only when you tap Speak to ask a question."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "BaHAI opens a photo only when you choose one to ask about, such as a receipt or bill.",
+          "cameraPermission": "BaHAI uses the camera only when you take a photo to ask about, such as a receipt or bill."
+        }
       ]
     ],
     "ios": {
@@ -53,7 +66,8 @@
         "backgroundColor": "#2F6F5E"
       },
       "permissions": [
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO"
       ],
       "softwareKeyboardLayoutMode": "pan"
     },

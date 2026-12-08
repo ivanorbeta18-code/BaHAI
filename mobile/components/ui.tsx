@@ -34,15 +34,16 @@ export function ErrorText({ children }: { children?: string | null }) {
   return children ? <Text style={s.error}>{children}</Text> : null;
 }
 
-export function Field({ label, ...props }: { label: string } & TextInputProps) {
+export function Field({ label, style, ...props }: { label: string } & TextInputProps) {
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.label}>{label}</Text>
       <TextInput
         placeholderTextColor={colors.muted}
-        style={s.input}
         autoCapitalize="none"
+        accessibilityLabel={label}
         {...props}
+        style={[s.input, style]}
       />
     </View>
   );
