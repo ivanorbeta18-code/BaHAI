@@ -267,6 +267,9 @@ export default function Home() {
                 <Text style={s.big}>{peso(monthlyTotal)}</Text>
               </View>
             )}
+            <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/assistant')}>
+              <Text style={s.btnT}>{t('ai.open', 'Ask BaHAI about my rent')}</Text>
+            </Pressable>
             <Text style={s.h}>{t('home.myHouses', 'My boarding houses')}</Text>
             {houses.map(h => (
               <View key={h.id} style={s.card}>

@@ -9,7 +9,8 @@ import { myHouses, type HouseRow } from '../src/lib/houses';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
 import { HousePicker } from '../components/HousePicker';
 
-type House = { id: string; rent_mode: 'bundled' | 'itemized'; accepts_partial: boolean; accepts_advance: boolean };
+type House = { id: string; rent_mode: 'bundled' | 'itemized'; accepts_partial: boolean; accepts_advance: boolean; rules: string | null };
+const MAX_RULES = 2000;
 type Amenity = { id: string; name: string; price_centavos: number };
 
 export default function Amenities() {
@@ -23,6 +24,8 @@ export default function Amenities() {
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rules, setRules] = useState('');
+  const [rulesSaved, setRulesSaved] = useState(false);
 
   const load = useCallback(async () => { // RLS returns only this landlord's houses.
     const list = await myHouses();
@@ -30,9 +33,10 @@ export default function Amenities() {
     const target = pick && list.some(x => x.id === pick) ? pick : list[0]?.id ?? null;
     if (!target) { setHouse(null); setItems([]); return; }
     const h = await supabase.from('boarding_houses')
-      .select('id, rent_mode, accepts_partial, accepts_advance').eq('id', target).limit(1);
+      .select('id, rent_mode, accepts_partial, accepts_advance, rules').eq('id', target).limit(1);
     const first = (h.data?.[0] ?? null) as House | null;
     setHouse(first);
+    setRules(first?.rules ?? ''); setRulesSaved(false);
     if (first) {
       const a = await supabase.from('amenities').select('id, name, price_centavos')
         .eq('house_id', first.id).eq('active', true).order('name');
@@ -47,6 +51,16 @@ export default function Amenities() {
     const { data, error } = await supabase.from('boarding_houses').update(patch).eq('id', house.id).select('id');
     if (error || !data?.length) return setError(t('amen.saveFail', 'Could not save. Try again.'));
     setHouse({ ...house, ...patch });
+  }
+
+  async function onSaveRules() {
+    if (!house) return;
+    setError(null); setRulesSaved(false);
+    const value = rules.trim() ? rules.trim().slice(0, MAX_RULES) : null;
+    // RLS (h_land_update) lets only this house's landlord change it; the column grant allows only these fields.
+    const { data, error } = await supabase.from('boarding_houses').update({ rules: value }).eq('id', house.id).select('id');
+    if (error || !data?.length) return setError(t('amen.saveFail', 'Could not save. Try again.'));
+    setHouse({ ...house, rules: value }); setRulesSaved(true);
   }
 
   async function onAdd() {
@@ -113,6 +127,14 @@ export default function Amenities() {
           <ErrorText>{error}</ErrorText>
           <Button title={t('amen.add', 'Add amenity')} onPress={onAdd} loading={loading} />
           <Body>{t('amen.note', 'A new amenity is charged from this month onward. Removing one stops future charges; past charges stay.')}</Body>
+
+          <Title>{t('amen.rules', 'House rules')}</Title>
+          <Body>{t('amen.rulesNote', 'Your boarders can read these, and Ask BaHAI uses them to answer questions (for example visiting hours, curfew, water and electricity).')}</Body>
+          <Field label={t('amen.rulesLabel', 'Rules (up to 2,000 characters)')} value={rules}
+            onChangeText={v => { setRules(v); setRulesSaved(false); }} multiline maxLength={MAX_RULES}
+            style={{ minHeight: 120, textAlignVertical: 'top' }} />
+          <Button title={t('amen.rulesSave', 'Save house rules')} onPress={onSaveRules} />
+          {rulesSaved && <Body>{t('amen.rulesSaved', 'Saved.')}</Body>}
         </>
       )}
       {!house && <ErrorText>{error}</ErrorText>}

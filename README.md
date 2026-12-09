@@ -60,5 +60,12 @@ listed first), **Boarding houses** (create a house for a landlord), and **Archiv
 Landlords find moved-out boarders under **Past boarders** and request access there.
 Database changes for this live in `supabase/migrations/011_admin_archive.sql` and `012_lock_function_access.sql`.
 
+## 7. Ask BaHAI (Feature 003)
+Boarders tap **Ask BaHAI about my rent** on the home screen and ask by typing, speaking or adding a photo.
+Landlords write **House rules** in Rent settings; the assistant uses them. Backend details: `bahai-backend/README.md`.
+
+## 8. Checking for bugs
+See `docs/TESTING.md`: unit tests, the database acceptance tests, advisors, and a click-through checklist per role.
+
 ## Notes
 - Money is integer centavos everywhere. Isolation is enforced by RLS, never by the UI.

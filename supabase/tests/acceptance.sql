@@ -1,4 +1,4 @@
--- BaHAI acceptance tests: checks for each Feature 001 user story, run against the real database.
+-- BaHAI acceptance tests: checks for each user story (Features 001-003), run against the real database.
 --
 -- How to run: paste the whole file into the Supabase SQL editor and press Run.
 -- Everything happens inside one transaction that ends with ROLLBACK: the test admin, landlords,
@@ -12,8 +12,8 @@
 begin;
 
 create temp table r (n serial, story text, check_name text, result text, detail text);
-grant all on r to authenticated;
-grant usage, select on sequence r_n_seq to authenticated;
+grant all on r to authenticated, anon;
+grant usage, select on sequence r_n_seq to authenticated, anon;
 
 -- Record one check.
 create function pg_temp.ok(p_story text, p_name text, p_cond boolean, p_detail text default null)
@@ -198,8 +198,8 @@ begin
   s := 'P1 Boarder confirms; auto-confirm after 5 days';
   begin
     perform pg_temp.as_user(L);
-    perform pg_temp.fails(s, 'landlord cannot confirm', format('update payments set status = %L where id = %L', 'confirmed', p1), 'confirm');
-    perform pg_temp.fails(s, 'landlord cannot shorten the 5-day window', format('update payments set confirm_by = now() where id = %L', p1), 'confirm_by_locked');
+    perform pg_temp.fails(s, 'landlord cannot confirm', format('update payments set status = %L where id = %L', 'confirmed', p1), 'permission denied');
+    perform pg_temp.fails(s, 'landlord cannot shorten the 5-day window', format('update payments set confirm_by = now() where id = %L', p1), 'permission denied');
     perform pg_temp.as_user(B2);
     perform pg_temp.fails(s, 'another boarder cannot confirm', format('select confirm_payment(%L)', p1), 'not found');
     perform pg_temp.as_user(B1);
@@ -390,7 +390,7 @@ begin
       format('insert into messages (house_id, membership_id, body) values (%L, %L, %L)', h, m2, 'hi'), 'row-level security');
     perform pg_temp.as_user(B1);
     perform pg_temp.fails(s, 'old payment notes take no new messages',
-      format('insert into payment_notes (payment_id, body) values (%L, %L)', p1, 'hi'), 'row-level security');
+      format('insert into payment_notes (payment_id, body) values (%L, %L)', p1, 'hi'), 'permission denied');
   exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
@@ -432,6 +432,71 @@ begin
     perform pg_temp.as_user(B1);
     perform pg_temp.fails(s, 'the app cannot call it directly', format('select claim_message_push(%L, %L)', mp, B1), 'permission denied');
   exception when others then perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  -- Security hardening (migration 019): the app writes only through checked functions, so direct
+  -- table writes that could bypass those checks are refused outright.
+  s := 'SEC Direct writes are closed';
+  begin
+    perform pg_temp.as_user(L);
+    perform pg_temp.fails(s, 'a landlord cannot hand a boarder''s place to another user',
+      format('update memberships set boarder_id = %L where id = %L', B2, m1), 'permission denied');
+    perform pg_temp.fails(s, 'a landlord cannot move a payment to another boarder',
+      format('update payments set membership_id = %L where id = %L', m1, p1), 'permission denied');
+    perform pg_temp.fails(s, 'a landlord cannot add receipt lines after the fact',
+      format('insert into receipt_items (payment_id, label, amount_centavos) values (%L, %L, 1)', p1, 'Extra'), 'permission denied');
+    perform pg_temp.fails(s, 'a landlord cannot give the house to another landlord',
+      format('update boarding_houses set landlord_id = %L where id = %L', L2, h), 'permission denied');
+    perform pg_temp.fails(s, 'a landlord cannot add a membership directly',
+      format('insert into memberships (house_id, boarder_id, move_in, monthly_fee_centavos) values (%L, %L, current_date, 1)', h, B2), 'permission denied');
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'a chat message cannot be backdated',
+      format('insert into messages (house_id, body, created_at) values (%L, %L, %L)', h, 'old news', '2020-01-01'), 'permission denied');
+    perform pg_temp.fails(s, 'a message of only line breaks is refused',
+      format('insert into messages (house_id, body) values (%L, %L)', h, E'\n\n\t'), 'check constraint');
+    perform pg_temp.fails(s, 'the app cannot call trigger functions', 'select guard_payment_update()', 'permission denied');
+    perform pg_temp.as_system();
+    perform set_config('role', 'anon', true);
+    perform pg_temp.fails(s, 'a signed-out visitor cannot read payments', 'select count(*) from payments', 'permission denied');
+    perform pg_temp.fails(s, 'a signed-out visitor cannot read profiles', 'select count(*) from profiles', 'permission denied');
+    perform pg_temp.as_system();
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  -- Feature 003. Boarder One lives in houses A (m1) and B (m3); Boarder Two moved out of A.
+  s := 'F003 House rules for the assistant';
+  begin
+    perform pg_temp.as_user(L);
+    update boarding_houses set rules = 'Quiet hours 10pm-6am. Gate closes at 11pm.' where id = h;
+    perform pg_temp.ok(s, 'the landlord saves house rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+    perform pg_temp.fails(s, 'rules over 2,000 characters are refused',
+      format('update boarding_houses set rules = %L where id = %L', repeat('x', 2001), h), 'check constraint');
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'a boarder of the house reads the rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+    update boarding_houses set rules = 'No rules' where id = h;
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'a boarder cannot change the rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+    perform pg_temp.as_user(L2);
+    perform pg_temp.ok(s, 'another landlord cannot read them', not exists (select 1 from boarding_houses where id = h));
+    update boarding_houses set rules = 'Hijacked' where id = h;
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'another landlord cannot change them', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F003 Daily question limit';
+  begin
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'first question under the limit is allowed', claim_ai_question(B1, 2));
+    perform pg_temp.ok(s, 'second question is allowed', claim_ai_question(B1, 2));
+    perform pg_temp.ok(s, 'the third is refused at a limit of 2', not claim_ai_question(B1, 2));
+    perform pg_temp.ok(s, 'other users have their own count', claim_ai_question(B2, 2));
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'a boarder sees own count', (select questions from ai_usage where user_id = B1) = 2);
+    perform pg_temp.ok(s, '...but not anyone else''s', not exists (select 1 from ai_usage where user_id = B2));
+    perform pg_temp.fails(s, 'the app cannot add questions itself', format('select claim_ai_question(%L, 1000)', B1), 'permission denied');
+    perform pg_temp.fails(s, 'the app cannot reset its count', format('update ai_usage set questions = 0 where user_id = %L', B1), 'permission denied');
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
   perform pg_temp.as_system();

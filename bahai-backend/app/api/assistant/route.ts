@@ -1,0 +1,96 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { streamText, type ModelMessage } from 'ai';
+import { buildContext, systemPrompt, validateAsk, type Snapshot } from '@/lib/assistant';
+import { boarderFor, cors, fail } from '@/lib/http';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+// Text and vision model, through Vercel AI Gateway (auth by the deployment's OIDC token, no key in code).
+const MODEL = process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
+const MANILA_MS = 8 * 3600 * 1000;
+
+export function OPTIONS() { return new NextResponse(null, { status: 204, headers: cors }); }
+
+// "Ask BaHAI": answers a boarder's question about their own boarding house, streamed as plain text.
+// Read-only by design: the only database calls here are SELECTs made with the boarder's own token,
+// so Row Level Security limits the assistant to that boarder's records. No tools, no writes.
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => null);
+  const ask = validateAsk(body);
+  if (!ask.ok) return fail(ask.error, ask.error === 'image_too_large' ? 413 : 400);
+
+  const who = await boarderFor(req);
+  if (who instanceof NextResponse) return who;
+  const { user, db } = who;
+
+  let snap: Snapshot;
+  try { snap = await loadSnapshot(db, user.id, who.name); }
+  catch { return fail('server_error', 500); }
+  const today = new Date(Date.now() + MANILA_MS).toISOString().slice(0, 10);
+
+  const messages: ModelMessage[] = ask.value.history.map(h => ({ role: h.role, content: h.text }));
+  messages.push({
+    role: 'user',
+    content: ask.value.image
+      ? [{ type: 'image', image: ask.value.image.data, mediaType: ask.value.image.mediaType }, { type: 'text', text: ask.value.question }]
+      : ask.value.question,
+  });
+
+  const result = streamText({
+    model: MODEL,
+    system: `${systemPrompt(ask.value.lang)}\n\n<records>\n${buildContext(snap, today)}\n</records>`,
+    messages,
+    maxOutputTokens: 700,
+    abortSignal: req.signal,
+    onError: ({ error }) => console.error('assistant stream error', error instanceof Error ? error.message : error),
+  });
+  return result.toTextStreamResponse({ headers: { ...cors, 'Cache-Control': 'no-store' } });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Db = any;
+
+async function loadSnapshot(db: Db, uid: string, name: string): Promise<Snapshot> {
+  const mem = await db.from('memberships')
+    .select('id, status, move_in, moved_out_on, monthly_fee_centavos, house_id, boarding_houses(name, rules, rent_mode, accepts_partial, accepts_advance, profiles(name))')
+    .eq('boarder_id', uid).order('status').order('move_in', { ascending: false });
+  if (mem.error) throw mem.error;
+  const rows = (mem.data ?? []) as any[];
+  if (!rows.length) return { name, houses: [], payments: [] };
+
+  const houseIds = Array.from(new Set(rows.map(r => r.house_id)));
+  const memIds = rows.map(r => r.id);
+  const [am, dues, pay] = await Promise.all([
+    db.from('amenities').select('house_id, name, price_centavos').in('house_id', houseIds).eq('active', true).order('name'),
+    db.rpc('my_dues'),
+    db.from('payments')
+      .select('membership_id, paid_at, amount_centavos, status, receipt_items(label, amount_centavos), payment_amendments(old_amount_centavos, new_amount_centavos, changed_at)')
+      .in('membership_id', memIds).order('paid_at', { ascending: false }).limit(30),
+  ]);
+  if (am.error || dues.error || pay.error) throw am.error ?? dues.error ?? pay.error;
+  const dueBy = new Map<string, any>(((dues.data ?? []) as any[]).map(d => [d.membership_id, d]));
+
+  return {
+    name,
+    houses: rows.map(r => ({
+      membership_id: r.id, status: r.status, move_in: r.move_in, moved_out_on: r.moved_out_on,
+      monthly_fee_centavos: r.monthly_fee_centavos,
+      house: {
+        name: r.boarding_houses?.name ?? '—', rules: r.boarding_houses?.rules ?? null,
+        rent_mode: r.boarding_houses?.rent_mode ?? 'bundled',
+        accepts_partial: !!r.boarding_houses?.accepts_partial, accepts_advance: !!r.boarding_houses?.accepts_advance,
+        landlord_name: r.boarding_houses?.profiles?.name ?? null,
+      },
+      amenities: r.boarding_houses?.rent_mode === 'itemized'
+        ? ((am.data ?? []) as any[]).filter(a => a.house_id === r.house_id).map(a => ({ name: a.name, price_centavos: a.price_centavos }))
+        : [],
+      owed_centavos: dueBy.has(r.id) ? Number(dueBy.get(r.id).owed_centavos) : null,
+      advance_centavos: dueBy.has(r.id) ? Number(dueBy.get(r.id).advance_centavos) : null,
+    })),
+    payments: ((pay.data ?? []) as any[]).map(p => ({
+      membership_id: p.membership_id, paid_at: p.paid_at, amount_centavos: p.amount_centavos, status: p.status,
+      items: p.receipt_items ?? [], amendments: p.payment_amendments ?? [],
+    })),
+  };
+}
