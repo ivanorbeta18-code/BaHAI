@@ -1,7 +1,7 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import type { LanguageModel, TranscriptionModel } from 'ai';
+import { APICallError, wrapLanguageModel, type LanguageModel, type TranscriptionModel } from 'ai';
 
 // Which AI answers Ask BaHAI, picked by the keys set in the environment:
 // 1. GOOGLE_GENERATIVE_AI_API_KEY: Gemini, straight from Google (free tier available).
@@ -10,7 +10,28 @@ import type { LanguageModel, TranscriptionModel } from 'ai';
 
 export function chatModel(): LanguageModel {
   const google = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-  if (google) return createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch })(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash');
+  if (google) {
+    const gemini = createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch });
+    const main = gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash');
+    const backup = gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite');
+    // Google's free models are sometimes "experiencing high demand" (503) or out of quota (429) for
+    // minutes at a time. When that happens, ask a lighter free model instead of failing the boarder.
+    return wrapLanguageModel({
+      model: main,
+      middleware: {
+        specificationVersion: 'v4',
+        wrapStream: async ({ doStream, params }) => {
+          try {
+            return await doStream();
+          } catch (e) {
+            if (!isBusy(e)) throw e;
+            console.error(`${main.modelId} is busy (${(e as APICallError).statusCode}), asking ${backup.modelId} instead`);
+            return backup.doStream(params);
+          }
+        },
+      },
+    });
+  }
   const anthropic = process.env.ANTHROPIC_API_KEY;
   if (anthropic) return createAnthropic({ apiKey: anthropic })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
   return process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
@@ -45,4 +66,11 @@ const loggedFetch: typeof fetch = async (input, init) => {
     throw e;
   }
 };
+
+/** True when the AI provider said it is overloaded, out of quota or briefly down, so another model may still answer. */
+export function isBusy(e: unknown): boolean {
+  if (!APICallError.isInstance(e)) return false;
+  const status = e.statusCode ?? 0;
+  return status === 429 || status >= 500;
+}
 
