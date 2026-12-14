@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { streamText, type ModelMessage } from 'ai';
 import { buildContext, systemPrompt, validateAsk, type Snapshot } from '@/lib/assistant';
 import { boarderFor, cors, fail } from '@/lib/http';
+import { chatModel } from '@/lib/models';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Text and vision model, through Vercel AI Gateway (auth by the deployment's OIDC token, no key in code).
-const MODEL = process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
 const MANILA_MS = 8 * 3600 * 1000;
 
 export function OPTIONS() { return new NextResponse(null, { status: 204, headers: cors }); }
@@ -38,7 +37,7 @@ export async function POST(req: NextRequest) {
   });
 
   const result = streamText({
-    model: MODEL,
+    model: chatModel(),
     system: `${systemPrompt(ask.value.lang)}\n\n<records>\n${buildContext(snap, today)}\n</records>`,
     messages,
     maxOutputTokens: 700,

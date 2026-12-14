@@ -9,9 +9,10 @@ Routes
 - POST /api/assistant/transcribe  Voice question to text (Feature 003). Boarders only. Body: { audio (base64), mediaType }.
 
 Both assistant routes count toward a daily limit per boarder (AI_DAILY_LIMIT, default 30; table ai_usage).
-Models run through Vercel AI Gateway: anthropic/claude-haiku-5.5 for text and photos, openai/gpt-4o-mini-transcribe for voice.
-On Vercel the gateway signs in with the project's OIDC token, so no AI key is stored. Enable AI Gateway for the team once
-(Vercel dashboard > AI Gateway); it includes free monthly credit.
+Models (lib/models.ts): Claude Haiku 5.5 for text and photos, gpt-4o-mini-transcribe for voice.
+With ANTHROPIC_API_KEY set, text and photo questions go straight to Anthropic; with OPENAI_API_KEY set, voice goes
+straight to OpenAI. Without a key, that model falls back to Vercel AI Gateway (OIDC sign-in, needs a card on the
+Vercel account before its free credit works).
 
 Run locally (PowerShell)
     npm install

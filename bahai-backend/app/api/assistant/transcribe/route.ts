@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { transcribe } from 'ai';
 import { boarderFor, cors, fail } from '@/lib/http';
+import { transcriptionModel } from '@/lib/models';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Speech-to-text through Vercel AI Gateway; handles English, Tagalog and Taglish.
-const MODEL = process.env.AI_TRANSCRIBE_MODEL ?? 'openai/gpt-4o-mini-transcribe';
+// Speech-to-text (see lib/models.ts); handles English, Tagalog and Taglish.
 const MAX_B64 = 3_000_000;          // about 2 MB of audio: a couple of minutes of speech
 const TYPES = ['audio/m4a', 'audio/x-m4a', 'audio/mp4', 'audio/aac', 'audio/mpeg', 'audio/wav', 'audio/webm', 'audio/ogg'];
 
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (who instanceof NextResponse) return who;
 
   try {
-    const r = await transcribe({ model: MODEL, audio: Buffer.from(audio, 'base64'), abortSignal: req.signal });
+    const r = await transcribe({ model: transcriptionModel(), audio: Buffer.from(audio, 'base64'), abortSignal: req.signal });
     return NextResponse.json({ text: r.text.trim().slice(0, 1000) }, { headers: { ...cors, 'Cache-Control': 'no-store' } });
   } catch (e) {
     console.error('transcribe error', e instanceof Error ? e.message : e);
