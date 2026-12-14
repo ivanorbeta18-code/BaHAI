@@ -278,6 +278,7 @@ const tl = {
     micPerm: 'Kailangan ni BaHAI ang mikropono para marinig ang tanong mo. Puwede mo itong payagan sa Settings.',
     micFail: 'Hindi makapagsimulang mag-record. Subukang i-type na lang.',
     limit: 'Naubos mo na ang mga tanong para ngayong araw. Subukan ulit bukas.',
+    offTopic: 'Pasensya, mga tanong lang tungkol sa boarding house mo ang masasagot ko, gaya ng upa, bayarin, resibo at patakaran ng bahay.',
     signin: 'Mag-log in ulit, saka magtanong muli.',
     boardersOnly: 'Para sa mga boarder ang Magtanong kay BaHAI.',
     photoBig: 'Masyadong malaki ang litrato. Subukan ang iba.',

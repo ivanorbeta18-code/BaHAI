@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamText, type ModelMessage } from 'ai';
-import { buildContext, systemPrompt, validateAsk, type Snapshot } from '@/lib/assistant';
+import { buildContext, readHead, systemPrompt, validateAsk, type Snapshot } from '@/lib/assistant';
 import { boarderFor, cors, fail, releaseQuestion } from '@/lib/http';
 import { chatModel } from '@/lib/models';
 
@@ -36,12 +36,17 @@ export async function POST(req: NextRequest) {
       : ask.value.question,
   });
 
+  // Our own stop switch: the boarder leaving stops the model, and so does an out-of-scope reply.
+  const stop = new AbortController();
+  req.signal.addEventListener('abort', () => stop.abort(), { once: true });
+  let refused = false;
+
   const result = streamText({
     model: chatModel(),
     system: `${systemPrompt(ask.value.lang)}\n\n<records>\n${buildContext(snap, today)}\n</records>`,
     messages,
     maxOutputTokens: 700,
-    abortSignal: req.signal,
+    abortSignal: stop.signal,
     // Give up well before Vercel's 60-second limit, so the boarder sees an error instead of a spinner
     // and the question can be given back. No retries: a rate-limited retry can wait most of a minute.
     maxRetries: 0,
@@ -53,12 +58,34 @@ export async function POST(req: NextRequest) {
       if (!req.signal.aborted) await releaseQuestion(user.id);
     },
     onAbort: async () => {
-      if (req.signal.aborted) return;           // the boarder pressed Stop or left
+      if (req.signal.aborted || refused) return; // the boarder pressed Stop or left, or we refused the topic
       console.error('assistant timed out waiting for the AI provider');
       await releaseQuestion(user.id);
     },
   });
-  return result.toTextStreamResponse({ headers: { ...cors, 'Cache-Control': 'no-store' } });
+
+  // Hold back the first words until we know the answer is not the OUT_OF_SCOPE marker, so an
+  // off-topic question gets the app's fixed error message instead of an answer.
+  const words = result.textStream[Symbol.asyncIterator]();
+  const { verdict, head, done } = await readHead(words);
+  if (verdict === 'refuse') {
+    refused = true;
+    stop.abort();
+    return fail('out_of_scope', 422);
+  }
+  // The model failed or timed out before a word (onError / onAbort already gave the question back).
+  if (done && !/\S/.test(head)) return fail('server_error', 502);
+
+  const enc = new TextEncoder();
+  const answer = new ReadableStream<Uint8Array>({
+    start(c) { c.enqueue(enc.encode(head)); if (done) c.close(); },
+    async pull(c) {
+      const next = await words.next();
+      if (next.done) c.close(); else c.enqueue(enc.encode(next.value));
+    },
+    cancel() { stop.abort(); },
+  });
+  return new Response(answer, { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 /** Error text for the logs, with the provider's HTTP status when there is one (for example 429 rate limit). */
