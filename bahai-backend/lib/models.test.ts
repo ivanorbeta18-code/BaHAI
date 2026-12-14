@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APICallError, streamText, transcribe } from 'ai';
-import { chatModel, isBusy, transcriptionModel } from './models.ts';
+import { chatModel, isBusy, START_WAIT_MS, transcriptionModel } from './models.ts';
 
 const apiError = (statusCode: number) =>
   new APICallError({ message: 'x', url: 'https://example.test', requestBodyValues: {}, statusCode, isRetryable: true });
@@ -131,7 +131,7 @@ test('Claude answers first when ANTHROPIC_API_KEY is set, and Gemini steps in wh
   }
 });
 
-test('free chain: Gemini 3.8 Flash, then Flash-Lite, then OpenRouter free Gemma 4 with a photo', async () => {
+test('free chain: Gemini 3.5 Flash-Lite, then 3.8 Flash, then OpenRouter free Gemma 4 with a photo', async () => {
   const realFetch = globalThis.fetch;
   const asked: string[] = [];
   let orBody: any = null;
@@ -153,12 +153,36 @@ test('free chain: Gemini 3.8 Flash, then Flash-Lite, then OpenRouter free Gemma 
     });
     assert.equal(await result.text, 'free Gemma');
     assert.equal(asked.length, 3);
-    assert.ok(asked[0].includes('gemini-3.8-flash') && asked[1].includes('gemini-3.5-flash-lite'));
+    assert.ok(asked[0].includes('gemini-3.5-flash-lite') && asked[1].includes('gemini-3.8-flash'));
     assert.equal(asked[2], 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(orBody.model, 'google/gemma-4-31b-it:free');
     assert.equal(orBody.messages[0].content[0].type, 'image_url');
   } finally {
     globalThis.fetch = realFetch;
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test('a model that hangs without answering is stopped and the next one is asked', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('hangs')) {
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    }
+    const chunk = { candidates: [{ content: { parts: [{ text: 'quick answer' }], role: 'model' }, finishReason: 'STOP' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.GOOGLE_GENERATIVE_AI_API_KEY = 'g-test'; process.env.GOOGLE_MODEL = 'hangs'; process.env.GOOGLE_FALLBACK_MODEL = 'quick';
+  const started = Date.now();
+  try {
+    assert.equal(await streamText({ model: chatModel(), prompt: 'hi', maxRetries: 0 }).text, 'quick answer');
+    assert.ok(asked[0].includes('hangs') && asked[1].includes('quick'));
+    assert.ok(Date.now() - started < START_WAIT_MS + 3000);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.GOOGLE_MODEL; delete process.env.GOOGLE_FALLBACK_MODEL;
   }
 });
