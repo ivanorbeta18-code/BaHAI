@@ -42,13 +42,30 @@ export async function POST(req: NextRequest) {
     messages,
     maxOutputTokens: 700,
     abortSignal: req.signal,
+    // Give up well before Vercel's 60-second limit, so the boarder sees an error instead of a spinner
+    // and the question can be given back. One quick retry covers a passing hiccup at the AI provider.
+    maxRetries: 1,
+    timeout: { totalMs: 45_000, firstChunkMs: 25_000 },
+    onStepError: ({ error }) => console.error('assistant model error', describe(error)),
     onError: async ({ error }) => {
-      console.error('assistant stream error', error instanceof Error ? error.message : error);
+      console.error('assistant stream error', describe(error));
       // The boarder got no answer, so the question shouldn't count. A boarder pressing Stop keeps it counted.
       if (!req.signal.aborted) await releaseQuestion(user.id);
     },
+    onAbort: async () => {
+      if (req.signal.aborted) return;           // the boarder pressed Stop or left
+      console.error('assistant timed out waiting for the AI provider');
+      await releaseQuestion(user.id);
+    },
   });
   return result.toTextStreamResponse({ headers: { ...cors, 'Cache-Control': 'no-store' } });
+}
+
+/** Error text for the logs, with the provider's HTTP status when there is one (for example 429 rate limit). */
+function describe(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const status = (e as { statusCode?: number }).statusCode;
+  return status ? `${status} ${e.message}` : e.message;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
