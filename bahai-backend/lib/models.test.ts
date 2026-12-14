@@ -9,6 +9,7 @@ const apiError = (statusCode: number) =>
 test('isBusy: overloaded, out of quota and server errors let another model try', () => {
   assert.equal(isBusy(apiError(503)), true);
   assert.equal(isBusy(apiError(429)), true);
+  assert.equal(isBusy(apiError(402)), true);
   assert.equal(isBusy(apiError(500)), true);
 });
 test('isBusy: a bad key or bad request is not passed to the backup model', () => {
@@ -104,5 +105,60 @@ test('Hugging Face: a busy main model hands the question to the backup model', a
     assert.deepEqual(asked, ['google/gemma-4-26B-A4B-it', 'Qwen/Qwen3-VL-30B-A3B-Instruct']);
   } finally {
     globalThis.fetch = realFetch; delete process.env.HF_TOKEN;
+  }
+});
+
+test('Claude answers first when ANTHROPIC_API_KEY is set, and Gemini steps in when Anthropic is out of credit', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('anthropic.com')) {
+      assert.equal(JSON.parse(String(init?.body)).model, 'claude-haiku-5-5');
+      return new Response(JSON.stringify({ type: 'error', error: { type: 'billing_error', message: 'credit balance too low' } }), { status: 402, headers: { 'content-type': 'application/json' } });
+    }
+    const chunk = { candidates: [{ content: { parts: [{ text: 'Gemini here' }], role: 'model' }, finishReason: 'STOP' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test'; process.env.GOOGLE_GENERATIVE_AI_API_KEY = 'g-test'; process.env.HF_TOKEN = 'hf_test';
+  try {
+    assert.equal(await streamText({ model: chatModel(), prompt: 'hi', maxRetries: 0 }).text, 'Gemini here');
+    assert.ok(asked[0].includes('api.anthropic.com') && asked[1].includes('gemini-3.5-flash-lite'));
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.ANTHROPIC_API_KEY; delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.HF_TOKEN;
+  }
+});
+
+test('free chain: Gemini 3.8 Flash, then Flash-Lite, then OpenRouter free Gemma 4 with a photo', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  let orBody: any = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('generativelanguage')) {
+      return new Response(JSON.stringify({ error: { code: 429, message: 'quota', status: 'RESOURCE_EXHAUSTED' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+    }
+    orBody = JSON.parse(String(init?.body));
+    const chunk = { id: '1', object: 'chat.completion.chunk', created: 0, model: orBody.model, choices: [{ index: 0, delta: { content: 'free Gemma' }, finish_reason: 'stop' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.GOOGLE_GENERATIVE_AI_API_KEY = 'g-test'; process.env.OPENROUTER_API_KEY = 'or-test';
+  try {
+    const result = streamText({
+      model: chatModel(), maxRetries: 0,
+      messages: [{ role: 'user', content: [{ type: 'file', data: 'aGVsbG8=', mediaType: 'image/jpeg' }, { type: 'text', text: 'Receipt?' }] }],
+    });
+    assert.equal(await result.text, 'free Gemma');
+    assert.equal(asked.length, 3);
+    assert.ok(asked[0].includes('gemini-3.8-flash') && asked[1].includes('gemini-3.5-flash-lite'));
+    assert.equal(asked[2], 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(orBody.model, 'google/gemma-4-31b-it:free');
+    assert.equal(orBody.messages[0].content[0].type, 'image_url');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.OPENROUTER_API_KEY;
   }
 });

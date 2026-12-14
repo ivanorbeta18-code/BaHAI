@@ -3,11 +3,12 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { APICallError, wrapLanguageModel, type LanguageModel, type TranscriptionModel } from 'ai';
 
-// Which AI answers Ask BaHAI, picked by the keys set in the environment:
-// 1. HF_TOKEN: Hugging Face Inference Providers (pay as you go with Hugging Face credits).
-// 2. GOOGLE_GENERATIVE_AI_API_KEY: Gemini, straight from Google (free tier available).
-// 3. ANTHROPIC_API_KEY / OPENAI_API_KEY: Claude and OpenAI, straight from each company.
-// 4. No key: Vercel AI Gateway (needs a card on the Vercel team, even for its free credit).
+// Which AI answers Ask BaHAI, picked by the keys set in the environment.
+// Text and photos: ANTHROPIC_API_KEY (Claude, with Gemini as backup when that key is set too), then
+// HF_TOKEN (Hugging Face), then GOOGLE_GENERATIVE_AI_API_KEY (Gemini free tier: 3.8 Flash, then 3.5
+// Flash-Lite, then OpenRouter's free Gemma 4 if OPENROUTER_API_KEY is set), then Vercel AI Gateway.
+// Voice (Claude can't hear audio): HF_TOKEN, then Gemini (free tier), then OPENAI_API_KEY, then AI Gateway.
+// AI Gateway needs a card on the Vercel team, even for its free credit.
 
 // Hugging Face's router speaks the OpenAI API for chat (with photos) and for speech-to-text.
 export const HF_ROUTER = 'https://router.huggingface.co/v1';
@@ -24,6 +25,14 @@ export const HF_DEFAULTS = {
 const huggingFace = (token: string) => createOpenAI({ apiKey: token, baseURL: HF_ROUTER, name: 'huggingface', fetch: loggedFetch });
 
 export function chatModel(): LanguageModel {
+  const anthropic = process.env.ANTHROPIC_API_KEY;
+  if (anthropic) {
+    const claude = createAnthropic({ apiKey: anthropic, fetch: loggedFetch })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
+    // With a Gemini key too, Gemini answers when Claude is busy or the Anthropic account is out of credit.
+    const google = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    if (!google) return claude;
+    return withBackup(claude, createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch })(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'));
+  }
   const hf = process.env.HF_TOKEN;
   if (hf) {
     const router = huggingFace(hf);
@@ -34,17 +43,30 @@ export function chatModel(): LanguageModel {
     const gemini = createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch });
     // Google's free models are sometimes "experiencing high demand" (503) or out of quota (429) for
     // minutes at a time. When that happens, ask a lighter free model instead of failing the boarder.
-    return withBackup(gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash'), gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'));
+    // A free OpenRouter key adds Gemma 4 (free, reads photos) for when both Gemini models are out.
+    return withBackup(gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash'), gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'), ...openRouterFree());
   }
-  const anthropic = process.env.ANTHROPIC_API_KEY;
-  if (anthropic) return createAnthropic({ apiKey: anthropic })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
+  const free = openRouterFree();
+  if (free.length) return free[0];
   return process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
+}
+
+export const OPENROUTER_FREE_MODEL = 'google/gemma-4-31b-it:free';
+
+/** OpenRouter's free Gemma 4 (50 free questions a day per account; 1,000 after a one-time $10 top-up). */
+function openRouterFree(): ProviderModel[] {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) return [];
+  return [createOpenAI({ apiKey: key, baseURL: 'https://openrouter.ai/api/v1', name: 'openrouter', fetch: loggedFetch })
+    .chat(process.env.OPENROUTER_MODEL ?? OPENROUTER_FREE_MODEL)];
 }
 
 type ProviderModel = Extract<Parameters<typeof wrapLanguageModel>[0]['model'], { specificationVersion: 'v4' }>;
 
-/** Asks `backup` when `main` is overloaded, out of quota or briefly down, instead of failing the boarder. */
-function withBackup(main: ProviderModel, backup: ProviderModel): LanguageModel {
+/** Asks the next model in line when one is overloaded, out of quota or credit, or briefly down. */
+function withBackup(main: ProviderModel, ...backups: ProviderModel[]): LanguageModel {
+  if (!backups.length) return main;
+  const backup = withBackup(backups[0], ...backups.slice(1)) as ProviderModel;
   return wrapLanguageModel({
     model: main,
     middleware: {
@@ -94,10 +116,11 @@ const loggedFetch: typeof fetch = async (input, init) => {
   }
 };
 
-/** True when the AI provider said it is overloaded, out of quota or briefly down, so another model may still answer. */
+/** True when the AI provider said it is overloaded, out of quota or credit, or briefly down, so another model may still answer. */
 export function isBusy(e: unknown): boolean {
   if (!APICallError.isInstance(e)) return false;
   const status = e.statusCode ?? 0;
-  return status === 429 || status >= 500;
+  // 402: the provider account is out of credit, so another provider may still answer.
+  return status === 402 || status === 429 || status >= 500;
 }
 
