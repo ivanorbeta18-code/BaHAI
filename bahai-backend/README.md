@@ -9,10 +9,11 @@ Routes
 - POST /api/assistant/transcribe  Voice question to text (Feature 003). Boarders only. Body: { audio (base64), mediaType }.
 
 Both assistant routes count toward a daily limit per boarder (AI_DAILY_LIMIT, default 30; table ai_usage).
-Models (lib/models.ts): Claude Haiku 5.5 for text and photos, gpt-4o-mini-transcribe for voice.
-With ANTHROPIC_API_KEY set, text and photo questions go straight to Anthropic; with OPENAI_API_KEY set, voice goes
-straight to OpenAI. Without a key, that model falls back to Vercel AI Gateway (OIDC sign-in, needs a card on the
-Vercel account before its free credit works).
+Models (lib/models.ts): with GOOGLE_GENERATIVE_AI_API_KEY set, Gemini 3.8 Flash answers text and photo questions
+and gemini-3.5-transcribe handles voice, both straight from Google (free tier, no card; Google may use free-tier
+prompts to improve its products). Otherwise ANTHROPIC_API_KEY sends text and photos to Claude Haiku 5.5 and
+OPENAI_API_KEY sends voice to gpt-4o-mini-transcribe. With no key, Vercel AI Gateway is used (OIDC sign-in, needs
+a card on the Vercel account before its free credit works).
 
 Run locally (PowerShell)
     npm install
