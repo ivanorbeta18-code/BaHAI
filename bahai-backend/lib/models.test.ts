@@ -130,3 +130,35 @@ test('Claude answers first when ANTHROPIC_API_KEY is set, and Gemini steps in wh
     delete process.env.ANTHROPIC_API_KEY; delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.HF_TOKEN;
   }
 });
+
+test('free chain: Gemini 3.8 Flash, then Flash-Lite, then OpenRouter free Gemma 4 with a photo', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  let orBody: any = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('generativelanguage')) {
+      return new Response(JSON.stringify({ error: { code: 429, message: 'quota', status: 'RESOURCE_EXHAUSTED' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+    }
+    orBody = JSON.parse(String(init?.body));
+    const chunk = { id: '1', object: 'chat.completion.chunk', created: 0, model: orBody.model, choices: [{ index: 0, delta: { content: 'free Gemma' }, finish_reason: 'stop' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.GOOGLE_GENERATIVE_AI_API_KEY = 'g-test'; process.env.OPENROUTER_API_KEY = 'or-test';
+  try {
+    const result = streamText({
+      model: chatModel(), maxRetries: 0,
+      messages: [{ role: 'user', content: [{ type: 'file', data: 'aGVsbG8=', mediaType: 'image/jpeg' }, { type: 'text', text: 'Receipt?' }] }],
+    });
+    assert.equal(await result.text, 'free Gemma');
+    assert.equal(asked.length, 3);
+    assert.ok(asked[0].includes('gemini-3.8-flash') && asked[1].includes('gemini-3.5-flash-lite'));
+    assert.equal(asked[2], 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(orBody.model, 'google/gemma-4-31b-it:free');
+    assert.equal(orBody.messages[0].content[0].type, 'image_url');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.OPENROUTER_API_KEY;
+  }
+});

@@ -5,7 +5,8 @@ import { APICallError, wrapLanguageModel, type LanguageModel, type Transcription
 
 // Which AI answers Ask BaHAI, picked by the keys set in the environment.
 // Text and photos: ANTHROPIC_API_KEY (Claude, with Gemini as backup when that key is set too), then
-// HF_TOKEN (Hugging Face), then GOOGLE_GENERATIVE_AI_API_KEY (Gemini), then Vercel AI Gateway.
+// HF_TOKEN (Hugging Face), then GOOGLE_GENERATIVE_AI_API_KEY (Gemini free tier: 3.8 Flash, then 3.5
+// Flash-Lite, then OpenRouter's free Gemma 4 if OPENROUTER_API_KEY is set), then Vercel AI Gateway.
 // Voice (Claude can't hear audio): HF_TOKEN, then Gemini (free tier), then OPENAI_API_KEY, then AI Gateway.
 // AI Gateway needs a card on the Vercel team, even for its free credit.
 
@@ -42,15 +43,30 @@ export function chatModel(): LanguageModel {
     const gemini = createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch });
     // Google's free models are sometimes "experiencing high demand" (503) or out of quota (429) for
     // minutes at a time. When that happens, ask a lighter free model instead of failing the boarder.
-    return withBackup(gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash'), gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'));
+    // A free OpenRouter key adds Gemma 4 (free, reads photos) for when both Gemini models are out.
+    return withBackup(gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash'), gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'), ...openRouterFree());
   }
+  const free = openRouterFree();
+  if (free.length) return free[0];
   return process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
+}
+
+export const OPENROUTER_FREE_MODEL = 'google/gemma-4-31b-it:free';
+
+/** OpenRouter's free Gemma 4 (50 free questions a day per account; 1,000 after a one-time $10 top-up). */
+function openRouterFree(): ProviderModel[] {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) return [];
+  return [createOpenAI({ apiKey: key, baseURL: 'https://openrouter.ai/api/v1', name: 'openrouter', fetch: loggedFetch })
+    .chat(process.env.OPENROUTER_MODEL ?? OPENROUTER_FREE_MODEL)];
 }
 
 type ProviderModel = Extract<Parameters<typeof wrapLanguageModel>[0]['model'], { specificationVersion: 'v4' }>;
 
-/** Asks `backup` when `main` is overloaded, out of quota or briefly down, instead of failing the boarder. */
-function withBackup(main: ProviderModel, backup: ProviderModel): LanguageModel {
+/** Asks the next model in line when one is overloaded, out of quota or credit, or briefly down. */
+function withBackup(main: ProviderModel, ...backups: ProviderModel[]): LanguageModel {
+  if (!backups.length) return main;
+  const backup = withBackup(backups[0], ...backups.slice(1)) as ProviderModel;
   return wrapLanguageModel({
     model: main,
     middleware: {

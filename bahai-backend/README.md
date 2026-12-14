@@ -14,7 +14,8 @@ answers when Claude is busy or out of credit, if GOOGLE_GENERATIVE_AI_API_KEY is
 Otherwise, with HF_TOKEN set, Hugging Face Inference Providers answers through router.huggingface.co
 (OpenAI-compatible): Gemma 4 26B-A4B for text and photos (Qwen3-VL 30B-A3B when Gemma is busy) and Whisper large-v3
 turbo for voice. Free HF accounts get no monthly credits, so the account needs bought credits or PRO.
-Otherwise, with GOOGLE_GENERATIVE_AI_API_KEY set, Gemini 3.8 Flash answers text and photo questions
+Otherwise, with GOOGLE_GENERATIVE_AI_API_KEY set (free tier; OPENROUTER_API_KEY adds OpenRouter's free Gemma 4
+as a last backup for text and photos), Gemini 3.8 Flash answers text and photo questions
 and gemini-3.5-transcribe handles voice, both straight from Google (free tier, no card; Google may use free-tier
 prompts to improve its products). Otherwise ANTHROPIC_API_KEY sends text and photos to Claude Haiku 5.5 and
 OPENAI_API_KEY sends voice to gpt-4o-mini-transcribe. With no key, Vercel AI Gateway is used (OIDC sign-in, needs
