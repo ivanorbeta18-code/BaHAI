@@ -25,6 +25,7 @@ type T = (key: string, en: string) => string;
 /** Plain-language message for an error code from the backend (or a network failure). */
 export function errorMessage(code: string, t: T): string {
   switch (code) {
+    case 'out_of_scope': return t('ai.offTopic', 'Sorry, I can only answer questions about your boarding house, like rent, bills, receipts and house rules.');
     case 'daily_limit': return t('ai.limit', 'You have used all your questions for today. Try again tomorrow.');
     case 'unauthorized': return t('ai.signin', 'Please log in again, then ask once more.');
     case 'boarders_only': return t('ai.boardersOnly', 'Ask BaHAI is for boarders.');

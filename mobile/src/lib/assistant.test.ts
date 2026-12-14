@@ -25,6 +25,10 @@ test('historyFor sends only finished turns, newest 10, without photos', () => {
   assert.equal(h.at(-1)!.text, 't11');
 });
 
+test('errorMessage: an off-topic question gets the fixed boarding-house-only message', () => {
+  assert.match(errorMessage('out_of_scope', t), /only answer questions about your boarding house/);
+});
+
 test('errorMessage explains the daily limit, sign-in and photo size in plain words', () => {
   assert.match(errorMessage('daily_limit', t), /today/i);
   assert.match(errorMessage('unauthorized', t), /log in/i);

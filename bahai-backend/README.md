@@ -9,11 +9,18 @@ Routes
 - POST /api/assistant/transcribe  Voice question to text (Feature 003). Boarders only. Body: { audio (base64), mediaType }.
 
 Both assistant routes count toward a daily limit per boarder (AI_DAILY_LIMIT, default 30; table ai_usage).
-Models (lib/models.ts): with GOOGLE_GENERATIVE_AI_API_KEY set, Gemini 3.8 Flash answers text and photo questions
+Models (lib/models.ts): with HF_TOKEN set, Hugging Face Inference Providers answers through router.huggingface.co
+(OpenAI-compatible): Gemma 4 26B-A4B for text and photos (Qwen3-VL 30B-A3B when Gemma is busy) and Whisper large-v3
+turbo for voice. Free HF accounts get no monthly credits, so the account needs bought credits or PRO.
+Otherwise, with GOOGLE_GENERATIVE_AI_API_KEY set, Gemini 3.8 Flash answers text and photo questions
 and gemini-3.5-transcribe handles voice, both straight from Google (free tier, no card; Google may use free-tier
 prompts to improve its products). Otherwise ANTHROPIC_API_KEY sends text and photos to Claude Haiku 5.5 and
 OPENAI_API_KEY sends voice to gpt-4o-mini-transcribe. With no key, Vercel AI Gateway is used (OIDC sign-in, needs
 a card on the Vercel account before its free credit works).
+Topic limit: the prompt tells the model to answer only about the boarder's stay (rent, bills, payments, receipts,
+amenities, house rules, using the app) and to reply OUT_OF_SCOPE otherwise. The route holds back the first words;
+if they are OUT_OF_SCOPE it stops the model and answers 422 { error: "out_of_scope" }, and the app shows a fixed
+message. An off-topic question still counts toward the daily limit.
 
 Run locally (PowerShell)
     npm install

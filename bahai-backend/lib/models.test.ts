@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APICallError, streamText } from 'ai';
-import { chatModel, isBusy } from './models.ts';
+import { APICallError, streamText, transcribe } from 'ai';
+import { chatModel, isBusy, transcriptionModel } from './models.ts';
 
 const apiError = (statusCode: number) =>
   new APICallError({ message: 'x', url: 'https://example.test', requestBodyValues: {}, statusCode, isRetryable: true });
@@ -39,5 +39,70 @@ test('chatModel: a busy main Gemini model hands the question to the backup model
   } finally {
     globalThis.fetch = realFetch;
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.GOOGLE_MODEL; delete process.env.GOOGLE_FALLBACK_MODEL;
+  }
+});
+
+test('Hugging Face: chat with a photo goes to the router in OpenAI format, with the HF token', async () => {
+  const realFetch = globalThis.fetch;
+  let url = '', auth = '', body: any = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    url = String(input); auth = new Headers(init?.headers).get('authorization') ?? ''; body = JSON.parse(String(init?.body));
+    const chunk = { id: '1', object: 'chat.completion.chunk', created: 0, model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi from HF' }, finish_reason: 'stop' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.HF_TOKEN = 'hf_test';
+  try {
+    const result = streamText({
+      model: chatModel(), maxRetries: 0,
+      messages: [{ role: 'user', content: [{ type: 'image', image: 'aGVsbG8=', mediaType: 'image/jpeg' }, { type: 'text', text: 'What is this receipt?' }] }],
+    });
+    assert.equal(await result.text, 'Hi from HF');
+    assert.equal(url, 'https://router.huggingface.co/v1/chat/completions');
+    assert.equal(auth, 'Bearer hf_test');
+    assert.equal(body.model, 'google/gemma-4-26B-A4B-it');
+    const parts = body.messages[0].content;
+    assert.equal(parts[0].type, 'image_url');
+    assert.match(parts[0].image_url.url, /^data:image\/jpeg;base64,aGVsbG8=/);
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.HF_TOKEN;
+  }
+});
+
+test('Hugging Face: voice goes to the router speech-to-text route as a file with the Whisper model', async () => {
+  const realFetch = globalThis.fetch;
+  let url = '', form: FormData | null = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    url = String(input); form = init?.body as FormData;
+    return new Response(JSON.stringify({ text: 'Magkano ang utang ko?' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  process.env.HF_TOKEN = 'hf_test';
+  try {
+    const r = await transcribe({ model: transcriptionModel(), audio: new Uint8Array([1, 2, 3]) });
+    assert.equal(r.text, 'Magkano ang utang ko?');
+    assert.equal(url, 'https://router.huggingface.co/v1/audio/transcriptions');
+    assert.equal(form!.get('model'), 'openai/whisper-large-v3-turbo');
+    assert.ok(form!.get('file') instanceof Blob);
+    console.log('transcription form fields:', [...form!.keys()].join(', '));
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.HF_TOKEN;
+  }
+});
+
+test('Hugging Face: a busy main model hands the question to the backup model', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const model = JSON.parse(String(init?.body)).model;
+    asked.push(model);
+    if (asked.length === 1) return new Response(JSON.stringify({ error: { message: 'rate limited' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+    const chunk = { id: '1', object: 'chat.completion.chunk', created: 0, model, choices: [{ index: 0, delta: { content: 'backup answer' }, finish_reason: 'stop' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.HF_TOKEN = 'hf_test';
+  try {
+    assert.equal(await streamText({ model: chatModel(), prompt: 'hi', maxRetries: 0 }).text, 'backup answer');
+    assert.deepEqual(asked, ['google/gemma-4-26B-A4B-it', 'Qwen/Qwen3-VL-30B-A3B-Instruct']);
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.HF_TOKEN;
   }
 });

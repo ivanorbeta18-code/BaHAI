@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildContext, nextDueDate, systemPrompt, validateAsk, type Snapshot } from './assistant.ts';
+import { buildContext, nextDueDate, readHead, scopeCheck, systemPrompt, validateAsk, type Snapshot } from './assistant.ts';
 
 test('nextDueDate: same day this month when not passed yet', () => {
   assert.equal(nextDueDate('2026-11-15', '2026-12-08'), '2026-12-15');
@@ -115,4 +115,42 @@ test('systemPrompt sets the language and the read-only rule', () => {
   assert.match(systemPrompt('tl'), /Tagalog/);
   assert.match(systemPrompt('en'), /cannot change/i);
   assert.match(systemPrompt('en'), /only.*this boarder/i);
+});
+
+test('scopeCheck: the model saying OUT_OF_SCOPE, however it is wrapped, is refused', () => {
+  assert.equal(scopeCheck('OUT_OF_SCOPE', true), 'refuse');
+  assert.equal(scopeCheck('  "OUT_OF_SCOPE".', true), 'refuse');
+  assert.equal(scopeCheck('**OUT OF SCOPE**', true), 'refuse');
+  assert.equal(scopeCheck('OUT_OF_SCOPE and some extra', false), 'refuse');
+  assert.equal(scopeCheck('Sorry, OUT_OF_SCOPE', true), 'refuse');
+});
+test('scopeCheck: waits while the first words could still be OUT_OF_SCOPE', () => {
+  assert.equal(scopeCheck('', false), 'wait');
+  assert.equal(scopeCheck(' OUT_O', false), 'wait');
+  assert.equal(scopeCheck('O', false), 'wait');
+});
+test('scopeCheck: a real answer goes through as soon as it cannot be the marker', () => {
+  assert.equal(scopeCheck('You owe ₱2,500.00', false), 'answer');
+  assert.equal(scopeCheck('Oo, ', false), 'answer');
+  assert.equal(scopeCheck('Out', true), 'answer');
+});
+test('systemPrompt names the scope and the marker', () => {
+  const p = systemPrompt('en');
+  assert.match(p, /exactly OUT_OF_SCOPE/);
+  assert.match(p, /house rules/);
+});
+
+async function* chunks(...parts: string[]) { for (const p of parts) yield p; }
+test('readHead: an answer split into tiny chunks is refused when it spells OUT_OF_SCOPE', async () => {
+  const r = await readHead(chunks('OU', 'T_', 'OF_', 'SCO', 'PE'));
+  assert.equal(r.verdict, 'refuse');
+});
+test('readHead: a real answer is let through after its first chunk and the rest stays unread', async () => {
+  const it = chunks('Your rent ', 'is due on ', 'the 15th.');
+  const r = await readHead(it);
+  assert.deepEqual(r, { verdict: 'answer', head: 'Your rent ', done: false });
+  assert.deepEqual(await it.next(), { value: 'is due on ', done: false });
+});
+test('readHead: an empty answer ends as an (empty) answer', async () => {
+  assert.deepEqual(await readHead(chunks()), { verdict: 'answer', head: '', done: true });
 });

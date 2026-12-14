@@ -68,7 +68,7 @@ export default function Assistant() {
     } catch (e) {
       const code = e instanceof AskError ? e.message : 'network';
       update({ state: 'error', text: errorMessage(code, t) });
-      if (code !== 'daily_limit') { setText(q); if (sentPhoto) setPhoto(sentPhoto); } // let them retry
+      if (code !== 'daily_limit' && code !== 'out_of_scope') { setText(q); if (sentPhoto) setPhoto(sentPhoto); } // let them retry
     } finally { setBusy(false); abort.current = null; }
   }
 
