@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
     maxOutputTokens: 700,
     abortSignal: req.signal,
     // Give up well before Vercel's 60-second limit, so the boarder sees an error instead of a spinner
-    // and the question can be given back. One quick retry covers a passing hiccup at the AI provider.
-    maxRetries: 1,
+    // and the question can be given back. No retries: a rate-limited retry can wait most of a minute.
+    maxRetries: 0,
     timeout: { totalMs: 45_000, firstChunkMs: 25_000 },
     onStepError: ({ error }) => console.error('assistant model error', describe(error)),
     onError: async ({ error }) => {

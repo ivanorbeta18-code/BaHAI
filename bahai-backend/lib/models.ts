@@ -10,7 +10,7 @@ import type { LanguageModel, TranscriptionModel } from 'ai';
 
 export function chatModel(): LanguageModel {
   const google = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-  if (google) return createGoogleGenerativeAI({ apiKey: google })(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash');
+  if (google) return createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch })(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash');
   const anthropic = process.env.ANTHROPIC_API_KEY;
   if (anthropic) return createAnthropic({ apiKey: anthropic })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
   return process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
@@ -18,8 +18,31 @@ export function chatModel(): LanguageModel {
 
 export function transcriptionModel(): TranscriptionModel {
   const google = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-  if (google) return createGoogleGenerativeAI({ apiKey: google }).transcription(process.env.GOOGLE_TRANSCRIBE_MODEL ?? 'gemini-3.5-transcribe');
+  if (google) return createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch }).transcription(process.env.GOOGLE_TRANSCRIBE_MODEL ?? 'gemini-3.5-transcribe');
   const openai = process.env.OPENAI_API_KEY;
   if (openai) return createOpenAI({ apiKey: openai }).transcription(process.env.OPENAI_TRANSCRIBE_MODEL ?? 'gpt-4o-mini-transcribe');
   return process.env.AI_TRANSCRIBE_MODEL ?? 'openai/gpt-4o-mini-transcribe';
 }
+
+/**
+ * Fetch for the AI provider that logs slow or refused calls: the HTTP status, how long Google took,
+ * and its Retry-After header, so a rate limit shows up in Vercel's logs instead of a silent wait.
+ */
+const loggedFetch: typeof fetch = async (input, init) => {
+  const started = Date.now();
+  try {
+    const res = await fetch(input, init);
+    const ms = Date.now() - started;
+    if (!res.ok || ms > 10_000) {
+      const wait = res.headers.get('retry-after');
+      let detail = '';
+      if (!res.ok) detail = (await res.clone().text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+      console.error(`AI provider answered ${res.status} after ${ms} ms${wait ? `, retry-after ${wait}` : ''}${detail ? `: ${detail}` : ''}`);
+    }
+    return res;
+  } catch (e) {
+    console.error(`AI provider call failed after ${Date.now() - started} ms: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
+};
+
