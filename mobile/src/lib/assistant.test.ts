@@ -1,7 +1,7 @@
 // Unit tests for the "Ask BaHAI" helpers. Run with `npm test` in mobile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAsk, errorMessage, historyFor, readTextStream, MAX_QUESTION, type Turn } from './assistant.ts';
+import { canAsk, errorMessage, historyFor, plainText, readTextStream, MAX_QUESTION, type Turn } from './assistant.ts';
 
 const t = (_k: string, en: string) => en;
 
@@ -44,4 +44,17 @@ test('readTextStream joins chunks, including a peso sign split across two chunks
   assert.equal(all, 'Utang mo: ₱3,800.00');
   assert.equal(seen.at(-1), all);
   assert.ok(seen.every(s => !s.includes('�')), 'never shows a broken character');
+});
+
+test('errorMessage blames the connection only when the app could not reach the server', () => {
+  assert.match(errorMessage('network', t), /connection/i);
+  assert.doesNotMatch(errorMessage('server_error', t), /connection/i);
+  assert.doesNotMatch(errorMessage('empty', t), /connection/i);
+});
+
+test('plainText drops Markdown marks but keeps the words and amounts', () => {
+  assert.equal(plainText('You owe **₱0.00**. Advance: __₱483.00__.'), 'You owe ₱0.00. Advance: ₱483.00.');
+  assert.equal(plainText('## Rules\n* No pets\n- Quiet after 10 PM'), 'Rules\n• No pets\n• Quiet after 10 PM');
+  assert.equal(plainText('Half-streamed **₱4,2'), 'Half-streamed ₱4,2');
+  assert.equal(plainText('2 * 3 = 6, rent is ₱1,000'), '2 * 3 = 6, rent is ₱1,000');
 });

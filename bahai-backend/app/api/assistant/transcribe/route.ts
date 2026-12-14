@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { transcribe } from 'ai';
-import { boarderFor, cors, fail } from '@/lib/http';
+import { boarderFor, cors, fail, releaseQuestion } from '@/lib/http';
 import { transcriptionModel } from '@/lib/models';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ text: r.text.trim().slice(0, 1000) }, { headers: { ...cors, 'Cache-Control': 'no-store' } });
   } catch (e) {
     console.error('transcribe error', e instanceof Error ? e.message : e);
+    if (!req.signal.aborted) await releaseQuestion(who.user.id);
     return fail('transcribe_failed', 502);
   }
 }

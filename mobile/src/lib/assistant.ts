@@ -33,8 +33,19 @@ export function errorMessage(code: string, t: T): string {
     case 'too_long': return t('ai.tooLong', 'Please make the question shorter.');
     case 'audio_too_large': return t('ai.voiceLong', 'The recording is too long. Keep it under a minute and a half.');
     case 'transcribe_failed': case 'bad_audio': return t('ai.voiceFail', 'Could not understand the recording. Try again or type it.');
-    default: return t('ai.fail', 'Could not get an answer. Check your connection and try again.');
+    case 'network': return t('ai.offline', 'Could not reach BaHAI. Check your connection and try again.');
+    default: return t('ai.fail', 'BaHAI could not answer right now. Please try again in a few minutes.');
   }
+}
+
+/** Shows an answer as plain text: drops Markdown marks (**bold**, # headings) that the app cannot draw. */
+export function plainText(s: string): string {
+  return s
+    .replace(/\*\*([^*]+?)\*\*/g, '$1')
+    .replace(/__([^_]+?)__/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/^#{1,6}[ \t]+/gm, '')
+    .replace(/^([ \t]*)[*-][ \t]+/gm, '$1• ');
 }
 
 /** Reads a streamed UTF-8 text body, calling onText with the whole answer so far after each chunk. */

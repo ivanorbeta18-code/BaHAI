@@ -10,7 +10,7 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import {
   RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState,
 } from 'expo-audio';
-import { canAsk, errorMessage, historyFor, MAX_QUESTION, type Turn } from '../src/lib/assistant';
+import { canAsk, errorMessage, historyFor, MAX_QUESTION, plainText, type Turn } from '../src/lib/assistant';
 import { askBahai, AskError, fileToBase64, transcribeVoice } from '../src/lib/assistant-api';
 import { colors, radius, tap } from '../src/theme';
 
@@ -146,7 +146,7 @@ export default function Assistant() {
               {x.image ? <Image source={{ uri: x.image }} style={s.thumb} accessibilityLabel={t('ai.photo', 'Photo')} /> : null}
               {x.state === 'streaming' && !x.text
                 ? <ActivityIndicator color={colors.accent} />
-                : <Text style={s.text} selectable>{x.text}</Text>}
+                : <Text style={s.text} selectable>{x.role === 'assistant' ? plainText(x.text) : x.text}</Text>}
             </View>
           ))}
         </ScrollView>

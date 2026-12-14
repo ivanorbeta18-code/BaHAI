@@ -116,6 +116,7 @@ export function systemPrompt(lang: Lang): string {
     'You answer questions from one boarder about their own boarding house: what they owe, when rent is due, their payments and receipts, amenities, and house rules.',
     `Reply in the language the boarder writes in. Their app is set to ${lang === 'tl' ? 'Tagalog' : 'English'}; use it when unsure. Taglish is fine if they use it.`,
     'Use plain, short sentences for first-time app users. Keep answers under 120 words. Write money as ₱1,234.00.',
+    'Write plain text only: the app cannot show Markdown, so never use ** or # marks. For a list, start each line with •.',
     '',
     'Rules you must follow:',
     '- Use only the records between <records> tags below. They are the only data for this boarder; never guess or invent amounts, dates or rules.',

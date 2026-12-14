@@ -28,3 +28,9 @@ export async function boarderFor(req: NextRequest):
   if (claim.data !== true) return fail('daily_limit', 429);
   return { user: u.user, db, lang: p.data.lang === 'tl' ? 'tl' : 'en', name: p.data.name ?? '' };
 }
+
+/** Gives back today's question when the assistant could not answer, so a failure doesn't use up the limit. */
+export async function releaseQuestion(userId: string): Promise<void> {
+  const r = await admin.rpc('release_ai_question', { p_user: userId });
+  if (r.error) console.error('release_ai_question failed', r.error.message);
+}

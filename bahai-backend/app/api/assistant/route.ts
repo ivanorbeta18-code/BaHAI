@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamText, type ModelMessage } from 'ai';
 import { buildContext, systemPrompt, validateAsk, type Snapshot } from '@/lib/assistant';
-import { boarderFor, cors, fail } from '@/lib/http';
+import { boarderFor, cors, fail, releaseQuestion } from '@/lib/http';
 import { chatModel } from '@/lib/models';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
 
   let snap: Snapshot;
   try { snap = await loadSnapshot(db, user.id, who.name); }
-  catch { return fail('server_error', 500); }
+  catch { await releaseQuestion(user.id); return fail('server_error', 500); }
   const today = new Date(Date.now() + MANILA_MS).toISOString().slice(0, 10);
 
   const messages: ModelMessage[] = ask.value.history.map(h => ({ role: h.role, content: h.text }));
@@ -42,7 +42,11 @@ export async function POST(req: NextRequest) {
     messages,
     maxOutputTokens: 700,
     abortSignal: req.signal,
-    onError: ({ error }) => console.error('assistant stream error', error instanceof Error ? error.message : error),
+    onError: async ({ error }) => {
+      console.error('assistant stream error', error instanceof Error ? error.message : error);
+      // The boarder got no answer, so the question shouldn't count. A boarder pressing Stop keeps it counted.
+      if (!req.signal.aborted) await releaseQuestion(user.id);
+    },
   });
   return result.toTextStreamResponse({ headers: { ...cors, 'Cache-Control': 'no-store' } });
 }

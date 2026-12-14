@@ -285,7 +285,8 @@ const tl = {
     tooLong: 'Paikliin ang tanong.',
     voiceLong: 'Masyadong mahaba ang recording. Panatilihing wala pang isa\'t kalahating minuto.',
     voiceFail: 'Hindi maintindihan ang recording. Subukan ulit o i-type na lang.',
-    fail: 'Hindi makakuha ng sagot. Tingnan ang koneksyon at subukan ulit.',
+    offline: 'Hindi maabot si BaHAI. Tingnan ang koneksyon at subukan ulit.',
+    fail: 'Hindi makasagot si BaHAI ngayon. Subukan ulit pagkalipas ng ilang minuto.',
   },
 };
 
