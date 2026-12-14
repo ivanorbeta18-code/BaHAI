@@ -9,6 +9,7 @@ const apiError = (statusCode: number) =>
 test('isBusy: overloaded, out of quota and server errors let another model try', () => {
   assert.equal(isBusy(apiError(503)), true);
   assert.equal(isBusy(apiError(429)), true);
+  assert.equal(isBusy(apiError(402)), true);
   assert.equal(isBusy(apiError(500)), true);
 });
 test('isBusy: a bad key or bad request is not passed to the backup model', () => {
@@ -104,5 +105,28 @@ test('Hugging Face: a busy main model hands the question to the backup model', a
     assert.deepEqual(asked, ['google/gemma-4-26B-A4B-it', 'Qwen/Qwen3-VL-30B-A3B-Instruct']);
   } finally {
     globalThis.fetch = realFetch; delete process.env.HF_TOKEN;
+  }
+});
+
+test('Claude answers first when ANTHROPIC_API_KEY is set, and Gemini steps in when Anthropic is out of credit', async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('anthropic.com')) {
+      assert.equal(JSON.parse(String(init?.body)).model, 'claude-haiku-5-5');
+      return new Response(JSON.stringify({ type: 'error', error: { type: 'billing_error', message: 'credit balance too low' } }), { status: 402, headers: { 'content-type': 'application/json' } });
+    }
+    const chunk = { candidates: [{ content: { parts: [{ text: 'Gemini here' }], role: 'model' }, finishReason: 'STOP' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test'; process.env.GOOGLE_GENERATIVE_AI_API_KEY = 'g-test'; process.env.HF_TOKEN = 'hf_test';
+  try {
+    assert.equal(await streamText({ model: chatModel(), prompt: 'hi', maxRetries: 0 }).text, 'Gemini here');
+    assert.ok(asked[0].includes('api.anthropic.com') && asked[1].includes('gemini-3.5-flash-lite'));
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.ANTHROPIC_API_KEY; delete process.env.GOOGLE_GENERATIVE_AI_API_KEY; delete process.env.HF_TOKEN;
   }
 });

@@ -3,11 +3,11 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { APICallError, wrapLanguageModel, type LanguageModel, type TranscriptionModel } from 'ai';
 
-// Which AI answers Ask BaHAI, picked by the keys set in the environment:
-// 1. HF_TOKEN: Hugging Face Inference Providers (pay as you go with Hugging Face credits).
-// 2. GOOGLE_GENERATIVE_AI_API_KEY: Gemini, straight from Google (free tier available).
-// 3. ANTHROPIC_API_KEY / OPENAI_API_KEY: Claude and OpenAI, straight from each company.
-// 4. No key: Vercel AI Gateway (needs a card on the Vercel team, even for its free credit).
+// Which AI answers Ask BaHAI, picked by the keys set in the environment.
+// Text and photos: ANTHROPIC_API_KEY (Claude, with Gemini as backup when that key is set too), then
+// HF_TOKEN (Hugging Face), then GOOGLE_GENERATIVE_AI_API_KEY (Gemini), then Vercel AI Gateway.
+// Voice (Claude can't hear audio): HF_TOKEN, then Gemini (free tier), then OPENAI_API_KEY, then AI Gateway.
+// AI Gateway needs a card on the Vercel team, even for its free credit.
 
 // Hugging Face's router speaks the OpenAI API for chat (with photos) and for speech-to-text.
 export const HF_ROUTER = 'https://router.huggingface.co/v1';
@@ -24,6 +24,14 @@ export const HF_DEFAULTS = {
 const huggingFace = (token: string) => createOpenAI({ apiKey: token, baseURL: HF_ROUTER, name: 'huggingface', fetch: loggedFetch });
 
 export function chatModel(): LanguageModel {
+  const anthropic = process.env.ANTHROPIC_API_KEY;
+  if (anthropic) {
+    const claude = createAnthropic({ apiKey: anthropic, fetch: loggedFetch })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
+    // With a Gemini key too, Gemini answers when Claude is busy or the Anthropic account is out of credit.
+    const google = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    if (!google) return claude;
+    return withBackup(claude, createGoogleGenerativeAI({ apiKey: google, fetch: loggedFetch })(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'));
+  }
   const hf = process.env.HF_TOKEN;
   if (hf) {
     const router = huggingFace(hf);
@@ -36,8 +44,6 @@ export function chatModel(): LanguageModel {
     // minutes at a time. When that happens, ask a lighter free model instead of failing the boarder.
     return withBackup(gemini(process.env.GOOGLE_MODEL ?? 'gemini-3.8-flash'), gemini(process.env.GOOGLE_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite'));
   }
-  const anthropic = process.env.ANTHROPIC_API_KEY;
-  if (anthropic) return createAnthropic({ apiKey: anthropic })(process.env.ANTHROPIC_MODEL ?? 'claude-haiku-5-5');
   return process.env.AI_MODEL ?? 'anthropic/claude-haiku-5.5';
 }
 
@@ -94,10 +100,11 @@ const loggedFetch: typeof fetch = async (input, init) => {
   }
 };
 
-/** True when the AI provider said it is overloaded, out of quota or briefly down, so another model may still answer. */
+/** True when the AI provider said it is overloaded, out of quota or credit, or briefly down, so another model may still answer. */
 export function isBusy(e: unknown): boolean {
   if (!APICallError.isInstance(e)) return false;
   const status = e.statusCode ?? 0;
-  return status === 429 || status >= 500;
+  // 402: the provider account is out of credit, so another provider may still answer.
+  return status === 402 || status === 429 || status >= 500;
 }
 

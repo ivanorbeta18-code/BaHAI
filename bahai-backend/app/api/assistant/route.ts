@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   messages.push({
     role: 'user',
     content: ask.value.image
-      ? [{ type: 'image', image: ask.value.image.data, mediaType: ask.value.image.mediaType }, { type: 'text', text: ask.value.question }]
+      ? [{ type: 'file', data: ask.value.image.data, mediaType: ask.value.image.mediaType }, { type: 'text', text: ask.value.question }]
       : ask.value.question,
   });
 
