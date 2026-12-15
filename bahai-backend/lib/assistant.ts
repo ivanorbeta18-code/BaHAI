@@ -64,7 +64,9 @@ export type Snapshot = {
   houses: {
     membership_id: string; status: 'active' | 'archived'; move_in: string; moved_out_on: string | null;
     monthly_fee_centavos: number;
-    house: { name: string; rules: string | null; rent_mode: string; accepts_partial: boolean; accepts_advance: boolean; landlord_name: string | null };
+    house: {
+      name: string; rules: { category: string; body: string }[]; rules_updated_at: string | null; rent_mode: string; accepts_partial: boolean; accepts_advance: boolean; landlord_name: string | null;
+    };
     amenities: { name: string; price_centavos: number }[];
     owed_centavos: number | null; advance_centavos: number | null;
   }[];
@@ -79,6 +81,20 @@ export const peso = (c: number) =>
   '₱' + (c / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Text written by other people (landlord rules, receipt labels) must not be able to close our fences.
 const clean = (s: string) => s.replace(/<\/?\s*[a-z_]+\s*>/gi, '').trim();
+
+// Same names as the app's rule categories (mobile/src/lib/rules.ts, migration 022).
+const RULE_CATEGORY: Record<string, string> = {
+  curfew: 'Curfew and gate', visitors: 'Visitors', quiet: 'Quiet hours', utilities: 'Water and electricity',
+  cleaning: 'Cleanliness', payments: 'Rent and payments', safety: 'Safety', other: 'Other',
+};
+
+function rulesText(h: Snapshot['houses'][number]): string {
+  if (h.status === 'archived') return 'House rules: not shown after move-out.';
+  if (!h.house.rules.length) return 'House rules: none written by the landlord yet.';
+  const when = h.house.rules_updated_at ? ` (last changed ${h.house.rules_updated_at.slice(0, 10)})` : '';
+  const lines = h.house.rules.map(r => `• [${RULE_CATEGORY[r.category] ?? 'Other'}] ${clean(r.body).replace(/\s*\n\s*/g, ' ')}`);
+  return `House rules${when}:\n<house_rules>\n${lines.join('\n')}\n</house_rules>`;
+}
 
 /** The boarder's own records as plain text. Everything here came from RLS-limited queries. */
 export function buildContext(s: Snapshot, today: string): string {
@@ -96,7 +112,7 @@ export function buildContext(s: Snapshot, today: string): string {
       if (h.advance_centavos) out.push(`Paid in advance: ${peso(h.advance_centavos)}`);
       out.push(`Next rent due: ${nextDueDate(h.move_in, today)}`);
     }
-    out.push(h.house.rules ? `<house_rules>\n${clean(h.house.rules)}\n</house_rules>` : 'House rules: none written by the landlord yet.');
+    out.push(rulesText(h));
     const pays = s.payments.filter(p => p.membership_id === h.membership_id);
     out.push(pays.length ? 'Payments (newest first):' : 'Payments: none recorded.');
     for (const p of pays) {

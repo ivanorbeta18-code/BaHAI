@@ -100,7 +100,7 @@ type Db = any;
 
 async function loadSnapshot(db: Db, uid: string, name: string): Promise<Snapshot> {
   const mem = await db.from('memberships')
-    .select('id, status, move_in, moved_out_on, monthly_fee_centavos, house_id, boarding_houses(name, rules, rent_mode, accepts_partial, accepts_advance, profiles(name))')
+    .select('id, status, move_in, moved_out_on, monthly_fee_centavos, house_id, boarding_houses(name, rules_updated_at, rent_mode, accepts_partial, accepts_advance, profiles(name))')
     .eq('boarder_id', uid).order('status').order('move_in', { ascending: false });
   if (mem.error) throw mem.error;
   const rows = (mem.data ?? []) as any[];
@@ -108,12 +108,14 @@ async function loadSnapshot(db: Db, uid: string, name: string): Promise<Snapshot
 
   const houseIds = Array.from(new Set(rows.map(r => r.house_id)));
   const memIds = rows.map(r => r.id);
-  const [am, dues, pay] = await Promise.all([
+  const [am, dues, pay, rules] = await Promise.all([
     db.from('amenities').select('house_id, name, price_centavos').in('house_id', houseIds).eq('active', true).order('name'),
     db.rpc('my_dues'),
     db.from('payments')
       .select('membership_id, paid_at, amount_centavos, status, receipt_items(label, amount_centavos), payment_amendments(old_amount_centavos, new_amount_centavos, changed_at)')
       .in('membership_id', memIds).order('paid_at', { ascending: false }).limit(30),
+    // House rules (Feature 004). RLS returns only the houses the boarder lives in now.
+    db.from('house_rules').select('house_id, category, body, position').in('house_id', houseIds).order('position'),
   ]);
   if (am.error || dues.error || pay.error) throw am.error ?? dues.error ?? pay.error;
   const dueBy = new Map<string, any>(((dues.data ?? []) as any[]).map(d => [d.membership_id, d]));
@@ -124,7 +126,11 @@ async function loadSnapshot(db: Db, uid: string, name: string): Promise<Snapshot
       membership_id: r.id, status: r.status, move_in: r.move_in, moved_out_on: r.moved_out_on,
       monthly_fee_centavos: r.monthly_fee_centavos,
       house: {
-        name: r.boarding_houses?.name ?? '—', rules: r.boarding_houses?.rules ?? null,
+        name: r.boarding_houses?.name ?? '—',
+        // A failed rules query should not stop the answer about rent, so it counts as no rules.
+        rules: rules.error ? [] : ((rules.data ?? []) as any[]).filter(x => x.house_id === r.house_id)
+          .map(x => ({ category: x.category, body: x.body })),
+        rules_updated_at: r.boarding_houses?.rules_updated_at ?? null,
         rent_mode: r.boarding_houses?.rent_mode ?? 'bundled',
         accepts_partial: !!r.boarding_houses?.accepts_partial, accepts_advance: !!r.boarding_houses?.accepts_advance,
         landlord_name: r.boarding_houses?.profiles?.name ?? null,

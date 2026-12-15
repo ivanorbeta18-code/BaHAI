@@ -62,9 +62,16 @@ Database changes for this live in `supabase/migrations/011_admin_archive.sql` an
 
 ## 7. Ask BaHAI (Feature 003)
 Boarders tap **Ask BaHAI about my rent** on the home screen and ask by typing, speaking or adding a photo.
-Landlords write **House rules** in Rent settings; the assistant uses them. Backend details: `bahai-backend/README.md`.
+The assistant also answers from the house rules (section 8). Backend details: `bahai-backend/README.md`.
 
-## 8. Checking for bugs
+## 8. House rules (Feature 004)
+Landlords open **House rules** from their home screen (or Rent settings) and add, edit or remove rules, each in a
+category such as Curfew and gate, Visitors or Quiet hours (up to 50 rules of 300 characters each). Boarders open
+**House rules** on their house card. After any change, boarders see a reminder on the home screen until they tap
+**I've read the rules**, and the landlord sees how many boarders have read the latest version and who hasn't.
+Database: `supabase/migrations/022_house_rules.sql`. Apply it before deploying the app and backend that use it.
+
+## 9. Checking for bugs
 See `docs/TESTING.md`: unit tests, the database acceptance tests, advisors, and a click-through checklist per role.
 
 ## Notes

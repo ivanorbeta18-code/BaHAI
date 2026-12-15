@@ -10,6 +10,8 @@ import { LanguageToggle } from '../components/LanguageToggle';
 import { myChats } from '../src/lib/chat-api';
 import type { ChatRow } from '../src/lib/chat';
 import { colors, radius, tap, peso } from '../src/theme';
+import { needsRead, readSummary } from '../src/lib/rules';
+import { myRuleReads, ruleReaders } from '../src/lib/rules-api';
 
 type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
 type Roster = { id: string; house_id: string; move_in: string; monthly_fee_centavos: number; profiles: { name: string } | null };
@@ -22,6 +24,7 @@ type Membership = {
   id: string; house_id: string; move_in: string; monthly_fee_centavos: number;
   boarding_houses: { name: string; profiles: { name: string } | null } | null;
 };
+type RuleInfo = { updatedAt: string | null; count: number };
 
 export default function Home() {
   const { t, i18n } = useTranslation();
@@ -35,6 +38,9 @@ export default function Home() {
   const [past, setPast] = useState<Past[]>([]);
   const [owedBy, setOwedBy] = useState<Record<string, number>>({});
   const [chats, setChats] = useState<ChatRow[]>([]);
+  const [ruleReads, setRuleReads] = useState<Record<string, string>>({}); // boarder: membership -> last read
+  const [ruleInfo, setRuleInfo] = useState<Record<string, RuleInfo>>({}); // boarder: house -> last change, rule count
+  const [rulesRead, setRulesRead] = useState<Record<string, { read: number; total: number }>>({}); // landlord: per house
   const [refreshing, setRefreshing] = useState(false);
   const [wantsLandlord, setWantsLandlord] = useState(false);
   const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
@@ -67,7 +73,15 @@ export default function Home() {
       const m = await supabase.from('memberships')
         .select('id, house_id, move_in, monthly_fee_centavos, boarding_houses(name, profiles(name))')
         .eq('status', 'active').order('move_in', { ascending: false });
-      setHouses((m.data ?? []) as unknown as Membership[]);
+      const mine = (m.data ?? []) as unknown as Membership[];
+      setHouses(mine);
+
+      // House rules (Feature 004), loaded on their own so a problem here never hides the rent.
+      const ri = await supabase.from('boarding_houses').select('id, rules_updated_at, house_rules(count)')
+        .in('id', mine.map(x => x.house_id));
+      setRuleInfo(Object.fromEntries(((ri.error ? [] : ri.data ?? []) as any[]).map(x =>
+        [x.id, { updatedAt: x.rules_updated_at ?? null, count: Number(x.house_rules?.[0]?.count ?? 0) }])));
+      setRuleReads(await myRuleReads());
 
       // Real dues: charges minus payments, computed in the database (migration 005).
       const d = await supabase.rpc('my_dues');
@@ -85,7 +99,8 @@ export default function Home() {
     }
 
     if (myRole === 'landlord') { // RLS returns only this landlord's houses and active boarders.
-      setOwned(await myHouses());
+      const ownedList = await myHouses();
+      setOwned(ownedList);
       const b = await supabase.from('memberships')
         .select('id, house_id, move_in, monthly_fee_centavos, profiles!boarder_id(name)')
         .eq('status', 'active').order('move_in', { ascending: false });
@@ -99,6 +114,13 @@ export default function Home() {
         ((d.data ?? []) as any[]).forEach(x => { map[x.membership_id] = Number(x.owed_centavos); });
       }
       setOwedBy(map);
+
+      // Who has read the latest house rules (Feature 004).
+      const reads: Record<string, { read: number; total: number }> = {};
+      for (const h of ownedList) {
+        try { const x = readSummary(await ruleReaders(h.id)); reads[h.id] = { read: x.read, total: x.total }; } catch { /* leave out */ }
+      }
+      setRulesRead(reads);
     }
 
     // Chats with unread counts (Feature 002).
@@ -128,6 +150,11 @@ export default function Home() {
     router.push({ pathname: '/chat', params: {
       house, title, ...(membership ? { membership } : {}), ...(readOnly ? { readOnly: '1' } : {}) } });
   const locale = i18n.language === 'tl' ? 'fil-PH' : 'en-PH';
+  const rulesUnread = (h: Membership) =>
+    needsRead(ruleInfo[h.house_id]?.updatedAt ?? null, ruleReads[h.id] ?? null, ruleInfo[h.house_id]?.count ?? 0);
+  const openRules = (house: string, name: string, membership?: string) =>
+    router.push({ pathname: '/rules', params: { house, name, ...(membership ? { membership } : {}) } });
+  const unreadRules = houses.filter(rulesUnread);
 
   // Landlord overview: group boarders by house (houses with no boarders still show).
   const groups = owned.map(h => ({ house: h, boarders: roster.filter(b => b.house_id === h.id) }));
@@ -192,6 +219,12 @@ export default function Home() {
                         onPress={() => router.push({ pathname: '/messages', params: { house: house.id, name: house.name } })}>
                         <Text style={s.link}>{t('chat.messages', 'Messages')}{badge(privateUnread(house.id))}</Text>
                       </Pressable>
+                      <Pressable accessibilityRole="button" style={s.lang} onPress={() => openRules(house.id, house.name)}>
+                        <Text style={s.link}>
+                          {t('rules.title', 'House rules')}
+                          {rulesRead[house.id]?.total ? `  (${rulesRead[house.id].read}/${rulesRead[house.id].total})` : ''}
+                        </Text>
+                      </Pressable>
                     </View>
                   )}
                   {boarders.length === 0 && <Text style={s.muted}>{t('home.noBoarders', 'No boarders yet. Create an invite code.')}</Text>}
@@ -253,6 +286,16 @@ export default function Home() {
 
         {role === 'boarder' && houses.length > 0 && (
           <>
+            {unreadRules.map(h => (
+              <Pressable key={`rules-${h.id}`} accessibilityRole="button" style={[s.card, { backgroundColor: colors.warnSoft }]}
+                onPress={() => openRules(h.house_id, h.boarding_houses?.name ?? '', h.id)}>
+                <Text style={s.body}>
+                  {ruleReads[h.id]
+                    ? t('rules.bannerChanged', 'The house rules of {{house}} changed. Tap to read them.', { house: h.boarding_houses?.name ?? '' })
+                    : t('rules.bannerNew', 'Please read the house rules of {{house}}.', { house: h.boarding_houses?.name ?? '' })}
+                </Text>
+              </Pressable>
+            ))}
             {dues ? (
               <View style={s.card}>
                 <Text style={s.muted}>{t('youOwe', 'You owe')}</Text>
@@ -291,6 +334,10 @@ export default function Home() {
                     <Text style={s.link}>{t('chat.messageLandlord', 'Message landlord')}{badge(unreadIn(h.house_id, h.id))}</Text>
                   </Pressable>
                 </View>
+                <Pressable accessibilityRole="button" style={s.lang}
+                  onPress={() => openRules(h.house_id, h.boarding_houses?.name ?? '', h.id)}>
+                  <Text style={s.link}>{t('rules.title', 'House rules')}{rulesUnread(h) ? `  · ${t('rules.new', 'New')}` : ''}</Text>
+                </Pressable>
               </View>
             ))}
             <Pressable accessibilityRole="button" style={s.lang} onPress={() => router.push('/join')}>
@@ -341,7 +388,7 @@ const s = StyleSheet.create({
   btnGhost: { minHeight: tap, borderRadius: radius, borderWidth: 1, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   btnGhostT: { color: colors.accent, fontSize: 16, fontWeight: '600' },
   card: { backgroundColor: colors.surface, borderRadius: radius, padding: 16, gap: 4 },
-  cardRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 16 },
   big: { fontSize: 30, fontWeight: '700', color: colors.ink },
   h: { fontSize: 17, fontWeight: '700', color: colors.ink, marginTop: 8 }, hs: { fontSize: 18, fontWeight: '700', color: colors.ink },
   body: { fontSize: 16, color: colors.ink }, muted: { fontSize: 13, color: colors.muted },

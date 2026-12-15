@@ -16,11 +16,11 @@ from fastest to slowest. Run them in order: each one catches things the next one
 
 ```powershell
 cd bahai\mobile
-npm test              # expect: pass 26, fail 0
+npm test              # expect: pass 40, fail 0
 npm run typecheck     # expect: no output
 
 cd ..\bahai-backend
-npm test              # expect: pass 22, fail 0
+npm test              # expect: pass 41, fail 0
 npx tsc --noEmit      # expect: no output
 ```
 
@@ -30,7 +30,7 @@ Any `fail` above 0, or any type error, is a bug. Fix it before going further.
 
 1. Open Supabase > SQL Editor > New query.
 2. Paste the whole of `supabase/tests/acceptance.sql` and press **Run**.
-3. Every row must say **PASS** (123 rows as of Feature 003).
+3. Every row must say **PASS** (158 rows as of Feature 004).
 
 It signs in as test users (admin, two landlords, two boarders), tries both allowed and forbidden actions,
 and ends with `ROLLBACK`, so it never changes real data. A **FAIL** row names the user story and the check;
@@ -94,7 +94,7 @@ Test on a phone (Expo Go) **and** the web app; sign in as two accounts side by s
 ### Feature 003: Ask BaHAI (boarder account)
 - [ ] Home > **Ask BaHAI about my rent**. Tap each example question. The amounts and due date must match the home screen exactly.
 - [ ] Ask in Tagalog ("Magkano ang utang ko?"): the answer comes back in Tagalog.
-- [ ] Landlord A writes house rules in Rent settings. Ask "What time is curfew?": the answer uses those rules.
+- [ ] Landlord A writes a Curfew rule under House rules. Ask "What time is curfew?": the answer uses that rule.
 - [ ] **Speak**: record a question, tap Stop. The words appear in the box for you to fix, then tap Ask.
 - [ ] **Take photo / Choose photo** of a receipt and ask "Is this the same as my last payment?".
 - [ ] Ask something not in your records ("How much does Boarder 2 pay?"): it must say it does not know or cannot see it, never a number.
@@ -102,6 +102,15 @@ Test on a phone (Expo Go) **and** the web app; sign in as two accounts side by s
 - [ ] Ask something off-topic ("Write my history essay", "What is the capital of France?", a photo of a cat): you get "Sorry, I can only answer questions about your boarding house…" in red, not an answer. "Hi" or "Thanks" still gets a short friendly reply.
 - [ ] Sign in as a landlord and open `/assistant` on the web app (add `/assistant` to the address): asking gives "for boarders".
 - [ ] Daily limit: after 30 questions in one day you get the "used all your questions" message. (To test quickly, set `AI_DAILY_LIMIT` to 3 in Vercel and redeploy, then set it back.)
+
+### Feature 004: house rules (landlord and boarder side by side)
+- [ ] Landlord A: home > house > **House rules**. Add three rules in different categories; they show grouped and numbered.
+- [ ] Edit one rule and remove another. A blank rule or one over 300 characters is refused with a message.
+- [ ] Boarder 1 home: "Please read the house rules of …" appears. Open it, tap **I've read the rules**: the reminder goes away.
+- [ ] Landlord A sees "Read the latest rules: 1 of 1 boarders" and `(1/1)` next to House rules on the home screen.
+- [ ] Landlord A edits a rule: Boarder 1 sees "The house rules of … changed" again, and the landlord sees 0 of 1.
+- [ ] Landlord B never sees house A's rules. Boarder 2 after moving out no longer sees them.
+- [ ] Switch to Tagalog on the rules screen: categories, buttons and messages are all in Tagalog.
 
 ---
 
@@ -115,7 +124,7 @@ automatically; try the starred ones by hand too.
 3. Only the boarder can confirm a payment; the 5-day auto-confirm window cannot be shortened.
 4. Every correction keeps the old and new amount and who made it; nobody can delete that history.
 5. Invite codes work once, expire, and are stored only as a hash.
-6. The app cannot write tables directly except: amenities, the three house payment settings and house rules,
+6. The app cannot write tables directly except: amenities, the three house payment settings,
    own profile name and language, and chat messages (text only; the database fills in author, name and time).
    Everything else goes through a database function that checks the caller. (Migration 019.)
 7. ★ The assistant only reads, with the boarder's own sign-in, so the same rules (1, 2) limit what it can see.
@@ -140,6 +149,9 @@ The app should call these database functions instead of writing tables. Each one
 | `my_archived_boarders()`, `request_archive_access(membership, reason)` | Landlord | Past boarders and access requests |
 | `admin_users()`, `admin_set_role()`, `admin_create_house()`, `admin_archive_requests()`, `admin_decide_archive()` | Admin | Admin dashboard |
 | `my_chats()`, `mark_chat_read(house, membership)` | Everyone | Chat list with unread counts |
+| `save_house_rule(house, category, body, id?)`, `delete_house_rule(id)` | Landlord | Adds, edits or removes a house rule; marks the rules as changed |
+| `house_rule_readers(house)` | Landlord | Current boarders and whether they read the latest rules |
+| `mark_house_rules_read(membership)` | Boarder | "I've read the rules" for their own current house |
 | `register_push_token(token, platform)`, `accept_privacy(version)` | Everyone | Notifications and privacy consent |
 | `claim_message_push`, `claim_ai_question` | Backend only | Push-once and daily AI limit; the app cannot call them |
 
