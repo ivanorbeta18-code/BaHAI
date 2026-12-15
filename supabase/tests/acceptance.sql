@@ -1,4 +1,4 @@
--- BaHAI acceptance tests: checks for each user story (Features 001-003), run against the real database.
+-- BaHAI acceptance tests: checks for each user story (Features 001-004), run against the real database.
 --
 -- How to run: paste the whole file into the Supabase SQL editor and press Run.
 -- Everything happens inside one transaction that ends with ROLLBACK: the test admin, landlords,
@@ -65,6 +65,7 @@ declare
   B2 uuid := '00000000-0000-4000-8000-00000000000e';
   h uuid; h2 uuid; m1 uuid; m2 uuid; m3 uuid; p1 uuid; p_adv uuid; p_b2 uuid; req uuid; mh uuid; mp uuid;
   code text; months int; due int; n bigint; t record; s text;
+  r1 uuid; r2 uuid; r3 uuid; ts timestamptz; i int;
 begin
   -- Months charged so far for a November 2026 move-in (through the current month, Manila time).
   select count(*) into months from generate_series(
@@ -463,24 +464,100 @@ begin
   exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
-  -- Feature 003. Boarder One lives in houses A (m1) and B (m3); Boarder Two moved out of A.
-  s := 'F003 House rules for the assistant';
+  -- Feature 004. Boarder One lives in houses A (m1) and B (m3); Boarder Two moved out of A (m2).
+  -- The old single text box (boarding_houses.rules) is replaced by a list the landlord edits through functions.
+  s := 'F004 Landlord writes house rules';
   begin
     perform pg_temp.as_user(L);
-    update boarding_houses set rules = 'Quiet hours 10pm-6am. Gate closes at 11pm.' where id = h;
-    perform pg_temp.ok(s, 'the landlord saves house rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
-    perform pg_temp.fails(s, 'rules over 2,000 characters are refused',
-      format('update boarding_houses set rules = %L where id = %L', repeat('x', 2001), h), 'check constraint');
-    perform pg_temp.as_user(B1);
-    perform pg_temp.ok(s, 'a boarder of the house reads the rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
-    update boarding_houses set rules = 'No rules' where id = h;
-    perform pg_temp.as_user(L);
-    perform pg_temp.ok(s, 'a boarder cannot change the rules', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+    r1 := save_house_rule(h, 'curfew', '  Gate closes at 11 PM.  ');
+    r2 := save_house_rule(h, 'quiet', 'Quiet hours 10 PM to 6 AM.');
+    perform pg_temp.ok(s, 'the landlord adds two rules', (select count(*) from house_rules where house_id = h) = 2);
+    perform pg_temp.ok(s, 'the text is trimmed', (select body from house_rules where id = r1) = 'Gate closes at 11 PM.');
+    perform pg_temp.ok(s, 'new rules come after the old ones',
+      (select position from house_rules where id = r2) > (select position from house_rules where id = r1));
+    perform pg_temp.ok(s, 'the house shows when its rules changed', (select rules_updated_at from boarding_houses where id = h) is not null);
+    perform pg_temp.fails(s, 'a blank rule is refused', format('select save_house_rule(%L, %L, %L)', h, 'other', E' \n\t'), 'rule_empty');
+    perform pg_temp.fails(s, 'a rule over 300 characters is refused',
+      format('select save_house_rule(%L, %L, %L)', h, 'other', repeat('x', 301)), 'rule_too_long');
+    perform pg_temp.fails(s, 'an unknown category is refused', format('select save_house_rule(%L, %L, %L)', h, 'fines', 'No pets'), 'bad_category');
+    perform pg_temp.fails(s, 'the app cannot insert rules directly',
+      format('insert into house_rules (house_id, category, body) values (%L, %L, %L)', h, 'other', 'Sneaky'), 'permission denied');
+    perform pg_temp.fails(s, 'the app cannot change rules directly',
+      format('update house_rules set body = %L where id = %L', 'Sneaky', r1), 'permission denied');
+    perform pg_temp.fails(s, 'the app cannot delete rules directly', format('delete from house_rules where id = %L', r1), 'permission denied');
+    perform pg_temp.fails(s, 'the old text box is read only now',
+      format('update boarding_houses set rules = %L where id = %L', 'Old way', h), 'permission denied');
     perform pg_temp.as_user(L2);
-    perform pg_temp.ok(s, 'another landlord cannot read them', not exists (select 1 from boarding_houses where id = h));
-    update boarding_houses set rules = 'Hijacked' where id = h;
+    r3 := save_house_rule(h2, 'visitors', 'Visitors until 8 PM.');
+    perform pg_temp.ok(s, 'another landlord cannot read them', not exists (select 1 from house_rules where house_id = h));
+    perform pg_temp.fails(s, 'another landlord cannot add to them', format('select save_house_rule(%L, %L, %L)', h, 'other', 'Hijacked'), 'not_allowed');
+    perform pg_temp.fails(s, 'another landlord cannot edit them',
+      format('select save_house_rule(%L, %L, %L, %L)', h, 'other', 'Hijacked', r1), 'not_allowed');
+    perform pg_temp.fails(s, 'another landlord cannot delete them', format('select delete_house_rule(%L)', r1), 'not_allowed');
     perform pg_temp.as_user(L);
-    perform pg_temp.ok(s, 'another landlord cannot change them', (select rules from boarding_houses where id = h) like 'Quiet hours%');
+    perform pg_temp.fails(s, 'a rule cannot be moved in from another house',
+      format('select save_house_rule(%L, %L, %L, %L)', h, 'other', 'Mine now', r3), 'not_found');
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F004 Boarders read the rules';
+  begin
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'a boarder reads the rules of their house', (select count(*) from house_rules where house_id = h) = 2);
+    perform pg_temp.ok(s, '...and of their other house', (select count(*) from house_rules where house_id = h2) = 1);
+    perform pg_temp.ok(s, 'a boarder sees when the rules changed', (select rules_updated_at from boarding_houses where id = h) is not null);
+    perform pg_temp.ok(s, 'nothing is marked read at first', not exists (select 1 from house_rule_reads where membership_id = m1));
+    perform pg_temp.fails(s, 'a boarder cannot add rules', format('select save_house_rule(%L, %L, %L)', h, 'other', 'No rent'), 'not_allowed');
+    perform pg_temp.fails(s, 'a boarder cannot delete rules', format('select delete_house_rule(%L)', r1), 'not_allowed');
+    perform mark_house_rules_read(m1);
+    perform pg_temp.ok(s, 'a boarder marks the rules as read',
+      (select read_at from house_rule_reads where membership_id = m1) >= (select rules_updated_at from boarding_houses where id = h));
+    perform pg_temp.fails(s, 'a boarder cannot mark rules read for someone else', format('select mark_house_rules_read(%L)', m2), 'not_allowed');
+    perform pg_temp.fails(s, 'the app cannot write read marks directly',
+      format('insert into house_rule_reads (membership_id) values (%L)', m3), 'permission denied');
+    perform pg_temp.as_user(B2);
+    perform pg_temp.ok(s, 'a boarder who moved out no longer reads the rules', not exists (select 1 from house_rules where house_id = h));
+    perform pg_temp.fails(s, '...and cannot mark them read', format('select mark_house_rules_read(%L)', m2), 'not_allowed');
+    perform pg_temp.as_user(A);
+    perform pg_temp.ok(s, 'the admin can read the rules', (select count(*) from house_rules where house_id = h) = 2);
+    perform pg_temp.as_system();
+    perform set_config('role', 'anon', true);
+    perform pg_temp.fails(s, 'a signed-out visitor cannot read rules', 'select count(*) from house_rules', 'permission denied');
+    perform pg_temp.as_system();
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F004 Landlord sees who read the latest rules';
+  begin
+    perform pg_temp.as_user(L);
+    select * into t from house_rule_readers(h) where membership_id = m1;
+    perform pg_temp.ok(s, 'a boarder who read them is up to date', t.up_to_date and t.boarder_name = 'Boarder One');
+    perform pg_temp.ok(s, 'only current boarders are listed', (select count(*) from house_rule_readers(h)) = 1);
+    ts := (select rules_updated_at from boarding_houses where id = h);
+    perform save_house_rule(h, 'curfew', 'Gate closes at 11 PM.', r1);
+    perform pg_temp.ok(s, 'saving a rule with no change is not an update', (select rules_updated_at from boarding_houses where id = h) = ts);
+    perform save_house_rule(h, 'curfew', 'Gate closes at 10 PM.', r1);
+    perform pg_temp.ok(s, 'an edit changes the rule', (select body from house_rules where id = r1) = 'Gate closes at 10 PM.');
+    perform pg_temp.ok(s, 'an edit counts as an update', (select rules_updated_at from boarding_houses where id = h) > ts);
+    perform pg_temp.ok(s, 'the boarder must read them again', not (select up_to_date from house_rule_readers(h) where membership_id = m1));
+    perform delete_house_rule(r2);
+    perform pg_temp.ok(s, 'the landlord deletes a rule', not exists (select 1 from house_rules where id = r2));
+    perform pg_temp.as_user(L2);
+    perform pg_temp.fails(s, 'another landlord cannot see who read them', format('select * from house_rule_readers(%L)', h), 'not_allowed');
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'a boarder cannot see who read them', format('select * from house_rule_readers(%L)', h), 'not_allowed');
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F004 At most 50 rules per house';
+  begin
+    perform pg_temp.as_user(L);
+    for i in 1..(50 - (select count(*) from house_rules where house_id = h)) loop
+      perform save_house_rule(h, 'other', 'Rule ' || i);
+    end loop;
+    perform pg_temp.ok(s, 'a house can have 50 rules', (select count(*) from house_rules where house_id = h) = 50);
+    perform pg_temp.fails(s, 'the 51st is refused', format('select save_house_rule(%L, %L, %L)', h, 'other', 'One more'), 'too_many_rules');
+    perform pg_temp.ok(s, 'editing still works at the limit', save_house_rule(h, 'other', 'Rule 1 changed', r1) = r1);
   exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
