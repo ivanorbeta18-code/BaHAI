@@ -10,7 +10,7 @@ import { supabase } from '../src/lib/supabase';
 import '../src/i18n';
 import { registerPush } from '../src/lib/push';
 import { initLang, syncProfileLang } from '../src/lib/lang';
-import { PRIVACY_VERSION, onPrivacyAccepted } from '../src/lib/privacy';
+import { needsPrivacyConsent, onPrivacyAccepted } from '../src/lib/privacy';
 import { colors } from '../src/theme';
 
 // Keep the green splash up until we know whether the user is signed in.
@@ -39,12 +39,12 @@ export default function RootLayout() {
     else if (session && inAuth) router.replace('/');
   }, [session, segments, needsConsent]);
 
-  // Data Privacy Act: a signed-in user who has not agreed to the current notice is asked first.
+  // Data Privacy Act: a signed-in user who has not agreed to the current notice is asked first (not the admin).
   useEffect(() => {
     if (!session) { setNeedsConsent(false); return; }
     let live = true;
-    supabase.from('profiles').select('privacy_version').eq('id', session.user.id).single()
-      .then(({ data, error }) => { if (live && !error) setNeedsConsent(data?.privacy_version !== PRIVACY_VERSION); });
+    supabase.from('profiles').select('role, privacy_version').eq('id', session.user.id).single()
+      .then(({ data, error }) => { if (live && !error) setNeedsConsent(needsPrivacyConsent(data)); });
     return () => { live = false; };
   }, [session?.user.id]);
   useEffect(() => onPrivacyAccepted(() => setNeedsConsent(false)), []);

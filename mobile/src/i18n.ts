@@ -259,7 +259,7 @@ const tl = {
     open: 'Magtanong kay BaHAI tungkol sa upa ko',
     title: 'Magtanong kay BaHAI',
     intro: 'Magtanong tungkol sa upa, bayarin, resibo, amenities o patakaran ng bahay. Puwedeng mag-type, magsalita, o magpadala ng litrato ng resibo o bill.',
-    privacy: 'Sarili mong records lang ang nakikita ni BaHAI at hindi nito mababago ang anumang bayad. Hindi sine-save ang mga litrato at boses.',
+    privacy: 'Sarili mong records lang ang nakikita ni BaHAI at hindi nito mababago ang anumang bayad. Hindi sine-save ng BaHAI ang mga litrato at boses, pero puwedeng i-save ng AI provider. Tingnan ang paunawa sa privacy.',
     ex1: 'Magkano ang utang ko?',
     ex2: 'Kailan ang due ng upa ko?',
     ex3: 'Ano ang mga patakaran sa bahay?',

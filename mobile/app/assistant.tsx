@@ -133,7 +133,7 @@ export default function Assistant() {
           {turns.length === 0 && (
             <View style={s.intro}>
               <Text style={s.body}>{t('ai.intro', 'Ask about your rent, dues, receipts, amenities or house rules. You can type, speak, or send a photo of a receipt or bill.')}</Text>
-              <Text style={s.muted}>{t('ai.privacy', 'BaHAI sees only your own records and cannot change any payment. Photos and voice are not saved.')}</Text>
+              <Text style={s.muted}>{t('ai.privacy', 'BaHAI sees only your own records and cannot change any payment. BaHAI does not save photos or voice, but the AI provider may. See the privacy notice.')}</Text>
               {examples.map(q => (
                 <Pressable key={q} accessibilityRole="button" style={s.chip} onPress={() => ask(q)} disabled={busy}>
                   <Text style={s.chipT}>{q}</Text>
