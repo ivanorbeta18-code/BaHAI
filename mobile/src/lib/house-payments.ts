@@ -1,10 +1,11 @@
-// Admin: payments and receipts kept apart by boarding house (Feature 005).
-// Pure functions only, so they are unit-tested in admin-payments.test.ts. No database change:
-// admins can already read every house, membership, payment and receipt line under RLS.
+// Payments and receipts kept apart by boarding house, for every role (Feature 005).
+// Pure functions only, so they are unit-tested in house-payments.test.ts. No database change:
+// RLS already decides which houses and payments each person may read (admin: all; landlord: own houses;
+// boarder: own payments, past houses included).
 
 export type AdminHouse = { id: string; name: string; landlord_name: string | null };
 
-/** One payment as the admin screens use it, already tied to its house. */
+/** One payment as the receipt screens use it, already tied to its house. */
 export type AdminPay = {
   id: string; house_id: string; amount_centavos: number; paid_at: string;
   status: 'pending' | 'confirmed'; boarder_name: string; moved_out: boolean;
@@ -69,3 +70,12 @@ export function monthGroups(pays: AdminPay[]): MonthGroup[] {
 
 /** First day of a "YYYY-MM" key as a Date at noon UTC, safe to format as month and year in any time zone. */
 export const monthDate = (key: string) => new Date(`${key}-01T12:00:00Z`);
+
+/**
+ * Current houses first, then past ones. A house is current for this person if they own it or still live there
+ * (an active membership); otherwise it is past, e.g. a house a boarder moved out of. Admins pass every house as current.
+ */
+export function splitCurrentPast<T extends { id: string }>(houses: T[], currentIds: Iterable<string>): { current: T[]; past: T[] } {
+  const cur = new Set(currentIds);
+  return { current: houses.filter(h => cur.has(h.id)), past: houses.filter(h => !cur.has(h.id)) };
+}

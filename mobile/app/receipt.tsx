@@ -55,12 +55,11 @@ export default function Receipt() {
         </View>
       )}
 
-      {role === 'admin' && (
-        <View style={{ gap: 2 }}>
-          <Text style={s.bold}>{pay.memberships?.boarding_houses?.name ?? '—'}</Text>
-          <Text style={s.muted}>{pay.memberships?.profiles?.name ?? '—'} · {new Date(pay.paid_at).toLocaleDateString(locale)}</Text>
-        </View>
-      )}
+      {/* Which boarding house this receipt belongs to (Feature 005); admin and landlord also see the boarder. */}
+      <View style={{ gap: 2 }}>
+        <Text style={s.bold}>{pay.memberships?.boarding_houses?.name ?? '—'}</Text>
+        <Text style={s.muted}>{role !== 'boarder' ? `${pay.memberships?.profiles?.name ?? '—'} · ` : ''}{new Date(pay.paid_at).toLocaleDateString(locale)}</Text>
+      </View>
       <Text style={s.big}>{peso(pay.amount_centavos)}</Text>
       <View style={s.card}>
         {items.map(i => (

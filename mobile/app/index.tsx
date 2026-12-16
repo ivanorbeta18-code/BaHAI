@@ -12,10 +12,9 @@ import type { ChatRow } from '../src/lib/chat';
 import { colors, radius, tap, peso } from '../src/theme';
 import { homeRulesStatus, needsRead, readSummary } from '../src/lib/rules';
 import { myRuleReads, ruleReaders } from '../src/lib/rules-api';
-import { houseSummaries, type HouseSummary } from '../src/lib/admin-payments';
-import { adminHouses, adminPays } from '../src/lib/admin-payments-api';
+import { houseSummaries, splitCurrentPast, type AdminPay, type HouseSummary } from '../src/lib/house-payments';
+import { currentHouseIds, listHouses, listPays } from '../src/lib/house-payments-api';
 
-type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
 type Roster = { id: string; house_id: string; move_in: string; monthly_fee_centavos: number; profiles: { name: string } | null };
 type Dues = {
   membership_id: string; house_name: string;
@@ -31,7 +30,6 @@ type RuleInfo = { updatedAt: string | null; count: number };
 export default function Home() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const [rows, setRows] = useState<Pay[]>([]);
   const [houses, setHouses] = useState<Membership[]>([]);
   const [owned, setOwned] = useState<HouseRow[]>([]);
   const [roster, setRoster] = useState<Roster[]>([]);
@@ -48,7 +46,9 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [wantsLandlord, setWantsLandlord] = useState(false);
   const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
-  const [byHouse, setByHouse] = useState<HouseSummary[] | null | undefined>(undefined); // admin: per house; null = failed to load
+  // Receipts kept per boarding house, current houses first (Feature 005). undefined = loading, null = failed.
+  const [byHouse, setByHouse] = useState<{ current: HouseSummary[]; past: HouseSummary[] } | null | undefined>(undefined);
+  const [pays, setPays] = useState<AdminPay[]>([]);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.auth.getUser();
@@ -72,11 +72,6 @@ export default function Home() {
         houses: h.count ?? 0,
         pending: ((q.data ?? []) as { status: string }[]).filter(x => x.status === 'pending').length,
       });
-      // Payments kept separate per boarding house (Feature 005), loaded on their own so a problem here hides nothing else.
-      try {
-        const [hs, ps] = await Promise.all([adminHouses(), adminPays()]);
-        setByHouse(houseSummaries(hs, ps));
-      } catch { setByHouse(null); }
     }
 
     if (myRole === 'boarder') { // RLS already limits this to the boarder's own rows.
@@ -153,9 +148,16 @@ export default function Home() {
     // Chats with unread counts (Feature 002).
     try { setChats(await myChats()); } catch { setChats([]); }
 
-    const p = await supabase.from('payments').select('id, amount_centavos, paid_at, status')
-      .order('paid_at', { ascending: false }).limit(50);
-    setRows((p.data ?? []) as Pay[]);
+    // Receipts per boarding house, current houses first (Feature 005). RLS limits each role to its own records.
+    // Loaded on their own so a problem here hides nothing else.
+    try {
+      const [hs, ps, cur] = await Promise.all([listHouses(), listPays(),
+        myRole === 'admin' ? Promise.resolve(null) : currentHouseIds(data.user.id)]);
+      // Admin: every house is current. Others: houses with no receipts are left off the home screen.
+      const all = houseSummaries(hs, ps).filter(h => myRole === 'admin' || h.count > 0);
+      setPays(ps);
+      setByHouse(splitCurrentPast(all, cur ?? hs.map(h => h.id)));
+    } catch { setByHouse(null); }
   }, []);
 
   // Reload every time the screen is focused, so it refreshes after joining a house or recording a payment.
@@ -300,7 +302,7 @@ export default function Home() {
             <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/admin-users')}>
               <Text style={s.btnT}>{t('admin.users', 'Users and roles')}{admin.waiting ? `  (${admin.waiting})` : ''}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-payments')}>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/payments')}>
               <Text style={s.btnGhostT}>{t('pays.title', 'Payments by boarding house')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-houses')}>
@@ -408,33 +410,44 @@ export default function Home() {
           </>
         )}
 
-        {role === 'admin' && (
-          <>
-            {/* Admin: receipts are kept under their own boarding house, never mixed in one list. */}
-            <Text style={s.h}>{t('pays.title', 'Payments by boarding house')}</Text>
-            {byHouse === null && <Text style={s.muted}>{t('admin.loadFail', 'Could not load. Try again.')}</Text>}
-            {byHouse?.length === 0 && <Text style={s.muted}>{t('admin.noHouses', 'No boarding houses yet.')}</Text>}
-            {(byHouse ?? []).map(h => (
-              <Pressable key={h.id} accessibilityRole="button" style={s.li}
-                onPress={() => router.push({ pathname: '/admin-payments', params: { house: h.id } })}>
-                <View style={{ flexShrink: 1 }}>
-                  <Text style={s.body}>{h.name}</Text>
-                  <Text style={s.muted}>{h.count === 1 ? t('pays.oneReceipt', '1 receipt') : t('pays.receipts', '{{count}} receipts', { count: h.count })}</Text>
-                </View>
-                <Text style={[s.chip, h.waiting > 0 && s.warn]}>{peso(h.total)}</Text>
-              </Pressable>
-            ))}
-          </>
+        {/* Receipts are kept under their own boarding house, never mixed in one list (Feature 005). */}
+        <Text style={s.h}>{role === 'admin' ? t('pays.title', 'Payments by boarding house') : t('recent')}</Text>
+        {byHouse === null && <Text style={s.muted}>{t('admin.loadFail', 'Could not load. Try again.')}</Text>}
+        {byHouse && byHouse.current.length + byHouse.past.length === 0 && (
+          <Text style={s.muted}>{role === 'admin' ? t('admin.noHouses', 'No boarding houses yet.') : t('home.noPayments', 'No payments recorded yet.')}</Text>
         )}
-
-        {role !== 'admin' && <Text style={s.h}>{t('recent')}</Text>}
-        {role !== 'admin' && rows.length === 0 && <Text style={s.muted}>{t('home.noPayments', 'No payments recorded yet.')}</Text>}
-        {role !== 'admin' && rows.map(item => (
-          <Pressable key={item.id} accessibilityRole="button" style={s.li}
-            onPress={() => router.push({ pathname: '/receipt', params: { id: item.id } })}>
-            <Text style={s.body}>{new Date(item.paid_at).toLocaleDateString(locale)}  {peso(item.amount_centavos)}</Text>
-            <Text style={[s.chip, item.status === 'pending' && s.warn]}>{item.status === 'confirmed' ? t('paid') : t('confirm')}</Text>
-          </Pressable>
+        {byHouse && (['current', 'past'] as const).map(part => byHouse[part].length === 0 ? null : (
+          <View key={part} style={{ gap: 8 }}>
+            {byHouse.past.length > 0 && (
+              <Text style={s.hs}>{part === 'current' ? t('pays.current', 'Current boarding houses') : t('pays.past', 'Past boarding houses')}</Text>
+            )}
+            {byHouse[part].map(h => (
+              <View key={h.id} style={s.card}>
+                <Pressable accessibilityRole="button" style={s.cardRow}
+                  onPress={() => router.push({ pathname: '/payments', params: { house: h.id } })}>
+                  <View style={{ flexShrink: 1 }}>
+                    <Text style={[s.body, { fontWeight: '700' }]}>{h.name}</Text>
+                    <Text style={s.muted}>{h.count === 1 ? t('pays.oneReceipt', '1 receipt') : t('pays.receipts', '{{count}} receipts', { count: h.count })}</Text>
+                  </View>
+                  <Text style={[s.chip, h.waiting > 0 && s.warn]}>{peso(h.total)}</Text>
+                </Pressable>
+                {/* Landlords and boarders also see the house's latest receipts right here. */}
+                {role !== 'admin' && pays.filter(p => p.house_id === h.id).slice(0, 3).map(item => (
+                  <Pressable key={item.id} accessibilityRole="button" style={s.li}
+                    onPress={() => router.push({ pathname: '/receipt', params: { id: item.id } })}>
+                    <Text style={[s.body, { flexShrink: 1 }]}>{new Date(item.paid_at).toLocaleDateString(locale)}  {role === 'landlord' && item.boarder_name ? `${item.boarder_name}  ` : ''}{peso(item.amount_centavos)}</Text>
+                    <Text style={[s.chip, item.status === 'pending' && s.warn]}>{item.status === 'confirmed' ? t('paid') : t('confirm')}</Text>
+                  </Pressable>
+                ))}
+                {role !== 'admin' && h.count > 3 && (
+                  <Pressable accessibilityRole="button" style={{ minHeight: tap, justifyContent: 'center' }}
+                    onPress={() => router.push({ pathname: '/payments', params: { house: h.id } })}>
+                    <Text style={s.link}>{t('pays.seeAll', 'See all {{count}} receipts', { count: h.count })}</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
+          </View>
         ))}
       </ScrollView>
     </SafeAreaView>
