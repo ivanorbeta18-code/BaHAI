@@ -13,3 +13,6 @@ android/
 
 .vercel
 .env*
+
+# Firebase config: supplied by the GOOGLE_SERVICES_JSON secret in CI
+google-services.json

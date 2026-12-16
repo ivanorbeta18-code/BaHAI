@@ -33,6 +33,17 @@ jobs:
       - name: Install packages
         run: npm ci --no-audit --no-fund
 
+      - name: Add the Firebase config for push notifications
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Add the repository secret GOOGLE_SERVICES_JSON (the contents of google-services.json from Firebase)."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          node -e "JSON.parse(require('fs').readFileSync('google-services.json','utf8'))"
+
       - name: Generate the Android project
         run: npx expo prebuild --platform android --no-install
         env:
