@@ -3,7 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
-import { Card, CardTitle, Muted } from '../components/Card';
+import { Card, CardTitle, Muted, SmallButton } from '../components/Card';
 import { HousePicker } from '../components/HousePicker';
 
 type House = { id: string; name: string; landlord_id: string; profiles: { name: string } | null };
@@ -57,6 +57,8 @@ export default function AdminHouses() {
           <CardTitle>{h.name}</CardTitle>
           <Muted>{t('home.landlord', 'Landlord')}: {h.profiles?.name ?? '—'}</Muted>
           <Muted>{t('home.boarders', 'Boarders')}: {counts[h.id] ?? 0}</Muted>
+          <SmallButton title={t('pays.open', 'Payments and receipts')}
+            onPress={() => router.push({ pathname: '/admin-payments', params: { house: h.id } })} />
         </Card>
       ))}
 

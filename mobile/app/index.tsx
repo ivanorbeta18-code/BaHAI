@@ -12,6 +12,8 @@ import type { ChatRow } from '../src/lib/chat';
 import { colors, radius, tap, peso } from '../src/theme';
 import { homeRulesStatus, needsRead, readSummary } from '../src/lib/rules';
 import { myRuleReads, ruleReaders } from '../src/lib/rules-api';
+import { houseSummaries, type HouseSummary } from '../src/lib/admin-payments';
+import { adminHouses, adminPays } from '../src/lib/admin-payments-api';
 
 type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
 type Roster = { id: string; house_id: string; move_in: string; monthly_fee_centavos: number; profiles: { name: string } | null };
@@ -45,6 +47,7 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [wantsLandlord, setWantsLandlord] = useState(false);
   const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
+  const [byHouse, setByHouse] = useState<HouseSummary[] | null | undefined>(undefined); // admin: per house; null = failed to load
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.auth.getUser();
@@ -68,6 +71,11 @@ export default function Home() {
         houses: h.count ?? 0,
         pending: ((q.data ?? []) as { status: string }[]).filter(x => x.status === 'pending').length,
       });
+      // Payments kept separate per boarding house (Feature 005), loaded on their own so a problem here hides nothing else.
+      try {
+        const [hs, ps] = await Promise.all([adminHouses(), adminPays()]);
+        setByHouse(houseSummaries(hs, ps));
+      } catch { setByHouse(null); }
     }
 
     if (myRole === 'boarder') { // RLS already limits this to the boarder's own rows.
@@ -279,6 +287,9 @@ export default function Home() {
             <Pressable accessibilityRole="button" style={s.btn} onPress={() => router.push('/admin-users')}>
               <Text style={s.btnT}>{t('admin.users', 'Users and roles')}{admin.waiting ? `  (${admin.waiting})` : ''}</Text>
             </Pressable>
+            <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-payments')}>
+              <Text style={s.btnGhostT}>{t('pays.title', 'Payments by boarding house')}</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" style={s.btnGhost} onPress={() => router.push('/admin-houses')}>
               <Text style={s.btnGhostT}>{t('admin.houses', 'Boarding houses')}</Text>
             </Pressable>
@@ -379,9 +390,28 @@ export default function Home() {
           </>
         )}
 
-        <Text style={s.h}>{t('recent')}</Text>
-        {rows.length === 0 && <Text style={s.muted}>{t('home.noPayments', 'No payments recorded yet.')}</Text>}
-        {rows.map(item => (
+        {role === 'admin' && (
+          <>
+            {/* Admin: receipts are kept under their own boarding house, never mixed in one list. */}
+            <Text style={s.h}>{t('pays.title', 'Payments by boarding house')}</Text>
+            {byHouse === null && <Text style={s.muted}>{t('admin.loadFail', 'Could not load. Try again.')}</Text>}
+            {byHouse?.length === 0 && <Text style={s.muted}>{t('admin.noHouses', 'No boarding houses yet.')}</Text>}
+            {(byHouse ?? []).map(h => (
+              <Pressable key={h.id} accessibilityRole="button" style={s.li}
+                onPress={() => router.push({ pathname: '/admin-payments', params: { house: h.id } })}>
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={s.body}>{h.name}</Text>
+                  <Text style={s.muted}>{h.count === 1 ? t('pays.oneReceipt', '1 receipt') : t('pays.receipts', '{{count}} receipts', { count: h.count })}</Text>
+                </View>
+                <Text style={[s.chip, h.waiting > 0 && s.warn]}>{peso(h.total)}</Text>
+              </Pressable>
+            ))}
+          </>
+        )}
+
+        {role !== 'admin' && <Text style={s.h}>{t('recent')}</Text>}
+        {role !== 'admin' && rows.length === 0 && <Text style={s.muted}>{t('home.noPayments', 'No payments recorded yet.')}</Text>}
+        {role !== 'admin' && rows.map(item => (
           <Pressable key={item.id} accessibilityRole="button" style={s.li}
             onPress={() => router.push({ pathname: '/receipt', params: { id: item.id } })}>
             <Text style={s.body}>{new Date(item.paid_at).toLocaleDateString(locale)}  {peso(item.amount_centavos)}</Text>
