@@ -58,7 +58,7 @@ export default function AdminHouses() {
           <Muted>{t('home.landlord', 'Landlord')}: {h.profiles?.name ?? '—'}</Muted>
           <Muted>{t('home.boarders', 'Boarders')}: {counts[h.id] ?? 0}</Muted>
           <SmallButton title={t('pays.open', 'Payments and receipts')}
-            onPress={() => router.push({ pathname: '/admin-payments', params: { house: h.id } })} />
+            onPress={() => router.push({ pathname: '/payments', params: { house: h.id } })} />
         </Card>
       ))}
 

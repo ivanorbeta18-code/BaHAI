@@ -1,7 +1,7 @@
-// Unit tests for the admin per-house payment helpers (Feature 005). Run with `npm test` in mobile.
+// Unit tests for the per-house payment helpers (Feature 005). Run with `npm test` in mobile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { houseSummaries, monthGroups, monthKey, toAdminPays, type AdminPay, type PayRow } from './admin-payments.ts';
+import { houseSummaries, monthGroups, monthKey, splitCurrentPast, toAdminPays, type AdminPay, type PayRow } from './house-payments.ts';
 
 const pay = (id: string, house_id: string, amount: number, paid_at: string, status: AdminPay['status'] = 'confirmed'): AdminPay =>
   ({ id, house_id, amount_centavos: amount, paid_at, status, boarder_name: 'B', moved_out: false });
@@ -45,4 +45,12 @@ test('monthGroups puts the newest month first with its own total and newest paym
   assert.deepEqual(out.map(g => [g.month, g.total, g.pays.map(p => p.id)]),
     [['2026-12', 500, ['c', 'b']], ['2026-10', 500, ['d', 'a']]]);
   assert.equal(monthGroups([]).length, 0);
+});
+
+test('splitCurrentPast keeps the order and puts houses the person no longer lives in or owns under past', () => {
+  const hs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const out = splitCurrentPast(hs, ['c', 'a', 'zz']);
+  assert.deepEqual(out.current.map(h => h.id), ['a', 'c']);
+  assert.deepEqual(out.past.map(h => h.id), ['b']);
+  assert.deepEqual(splitCurrentPast(hs, []).past.length, 3, 'nothing current: all past');
 });

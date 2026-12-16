@@ -297,7 +297,7 @@ const tl = {
     sendFail: 'Hindi naipadala. Tingnan ang koneksyon at subukan ulit.',
   },
 
-  // Feature 005: admin sees payments per boarding house. {{count}} and {{date}} are filled in by the app.
+  // Feature 005: payments per boarding house, for every role. {{count}} and {{date}} are filled in by the app.
   pays: {
     title: 'Mga bayad ayon sa boarding house',
     note: 'May sariling bayad at resibo ang bawat boarding house. Buksan ang isang bahay para makita ang mga resibo nito ayon sa buwan.',
@@ -310,6 +310,10 @@ const tl = {
     noHouse: 'Hindi makita ang boarding house na ito.',
     movedOut: 'lumipat na',
     pending: 'hindi pa kumpirmado',
+    current: 'Mga kasalukuyang boarding house',
+    past: 'Mga dating boarding house',
+    pastOne: 'Dating boarding house',
+    seeAll: 'Tingnan ang lahat ng {{count}} resibo',
   },
 
   // Feature 003: Ask BaHAI
