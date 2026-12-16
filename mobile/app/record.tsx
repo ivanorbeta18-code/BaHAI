@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { peso } from '../src/theme';
 import { buildItems, centavosToInput, totalOf } from '../src/lib/money';
+import { notifyPayment } from '../src/lib/notify';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
 
 type Line = { label: string; amount: string };
@@ -41,6 +42,7 @@ export default function Record() {
         return setError(t('record.advance', 'This house does not accept advance payments.'));
       return setError(t('record.fail', 'Could not record the payment. Please try again.'));
     }
+    notifyPayment(data as string); // push to the boarder; doesn't hold up the receipt
     router.replace({ pathname: '/receipt', params: { id: data as string } });
   }
 
