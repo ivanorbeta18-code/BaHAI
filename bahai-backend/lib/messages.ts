@@ -16,6 +16,12 @@ export const amendmentText = (lang: Lang, oldC: number, newC: number) =>
     ? { title: 'Nabago ang halaga ng bayad', body: `Itinama ang bayad mula ${peso(oldC)} patungong ${peso(newC)}. Pakisuri ito.` }
     : { title: 'A payment amount was changed', body: `A payment was corrected from ${peso(oldC)} to ${peso(newC)}. Please check it.` };
 
+// A landlord recorded a payment; the boarder is asked to check and confirm the receipt.
+export const paymentText = (lang: Lang, amountC: number, house: string) =>
+  lang === 'tl'
+    ? { title: 'Naitala ang bayad mo', body: `Itinala ng landlord ang bayad na ${peso(amountC)}${house ? ` sa ${house}` : ''}. Pakisuri at kumpirmahin ang resibo.` }
+    : { title: 'Your payment was recorded', body: `Your landlord recorded a payment of ${peso(amountC)}${house ? ` at ${house}` : ''}. Please check and confirm the receipt.` };
+
 // New chat message. House chat: "Ana · Casa Verde"; private chat: "Ana (private)". Body cut to 80 characters.
 export const messageText = (lang: Lang, sender: string, house: string, body: string, isPrivate: boolean) => {
   const text = body.trim();

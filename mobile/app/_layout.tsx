@@ -49,12 +49,15 @@ export default function RootLayout() {
   }, [session?.user.id]);
   useEffect(() => onPrivacyAccepted(() => setNeedsConsent(false)), []);
 
-  // Tapping a chat alert opens that chat (phones only; the web app has no push).
+  // Tapping a chat alert opens that chat; tapping a payment alert opens its receipt
+  // (phones only; the web app has no push).
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const sub = Notifications.addNotificationResponseReceivedListener(r => {
-      const d = r.notification.request.content.data as { houseId?: string; membershipId?: string | null } | undefined;
-      if (d?.houseId) router.push({ pathname: '/chat', params: {
+      const d = r.notification.request.content.data as
+        { houseId?: string; membershipId?: string | null; paymentId?: string } | undefined;
+      if (d?.paymentId) router.push({ pathname: '/receipt', params: { id: d.paymentId } });
+      else if (d?.houseId) router.push({ pathname: '/chat', params: {
         house: d.houseId, ...(d.membershipId ? { membership: d.membershipId } : {}) } });
     });
     return () => sub.remove();

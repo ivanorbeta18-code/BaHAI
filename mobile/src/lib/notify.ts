@@ -31,3 +31,19 @@ export async function notifyMessage(messageId: string) {
     });
   } catch { /* the message is saved; only the alert is skipped */ }
 }
+
+// Asks the backend to tell the boarder a new receipt is waiting for them. Never blocks or fails the save.
+export async function notifyPayment(paymentId: string) {
+  try {
+    const base = process.env.EXPO_PUBLIC_API_URL;
+    if (!base) return;
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return;
+    await fetch(`${base}/api/notify/payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ paymentId }),
+    });
+  } catch { /* the payment is saved; only the alert is skipped */ }
+}
