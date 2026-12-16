@@ -1,4 +1,4 @@
--- BaHAI acceptance tests: checks for each user story (Features 001-006), run against the real database.
+-- BaHAI acceptance tests: checks for each user story (Features 001-007), run against the real database.
 --
 -- How to run: paste the whole file into the Supabase SQL editor and press Run.
 -- Everything happens inside one transaction that ends with ROLLBACK: the test admin, landlords,
@@ -707,6 +707,61 @@ begin
     perform pg_temp.as_system();
     perform pg_temp.ok(s, 'boarder codes still need a house',
       (select count(*) from invite_codes where kind = 'boarder' and house_id is null) = 0);
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  ------------------------------------------------------------------
+  s := 'F007 Delete account sets the account inactive';
+  begin
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'a user can read that their account is active',
+      (select active from profiles where id = B1) and (select deactivated_at from profiles where id = B1) is null);
+    perform pg_temp.fails(s, 'the app cannot switch the flag directly',
+      format('update profiles set active = false where id = %L', B1), 'permission denied');
+    update profiles set name = 'Boarder Uno' where id = B1;
+    perform pg_temp.ok(s, 'a user can still change their own name', (select name from profiles where id = B1) = 'Boarder Uno');
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'signed-out visitors cannot delete accounts',
+      not has_function_privilege('anon', 'public.deactivate_my_account()', 'execute'));
+
+    perform pg_temp.as_user(A);
+    perform pg_temp.fails(s, 'the last admin cannot delete their account', 'select deactivate_my_account()', 'last_admin');
+    perform pg_temp.as_user(L);
+    perform pg_temp.fails(s, 'a landlord with boarders moves them out first', 'select deactivate_my_account()', 'landlord_has_boarders');
+
+    -- Boarder One lives in two houses, has a phone registered and is signed in.
+    perform pg_temp.as_system();
+    insert into push_tokens (user_id, token, platform) values (B1, 'ExponentPushToken[f007-test]', 'android');
+    insert into auth.sessions (user_id) values (B1);
+    perform pg_temp.as_user(B1);
+    perform deactivate_my_account();
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'the account is marked inactive, with the time',
+      exists (select 1 from profiles where id = B1 and not active and deactivated_at is not null));
+    perform pg_temp.ok(s, 'the boarder has left every house',
+      not exists (select 1 from memberships where boarder_id = B1 and status = 'active')
+      and (select count(*) from memberships where boarder_id = B1 and status = 'archived' and moved_out_on is not null) >= 2);
+    perform pg_temp.ok(s, 'payments and receipts are kept',
+      exists (select 1 from payments where membership_id = m1));
+    perform pg_temp.ok(s, 'sign-in is blocked', (select banned_until from auth.users where id = B1) = 'infinity');
+    perform pg_temp.ok(s, 'every session is ended', not exists (select 1 from auth.sessions where user_id = B1));
+    perform pg_temp.ok(s, 'no more push alerts', not exists (select 1 from push_tokens where user_id = B1));
+    perform pg_temp.ok(s, 'the profile is still there for old records', exists (select 1 from profiles where id = B1));
+
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the landlord no longer sees them as an active boarder',
+      not exists (select 1 from memberships where boarder_id = B1 and status = 'active'));
+    perform pg_temp.ok(s, 'the landlord finds them under past boarders',
+      exists (select 1 from my_archived_boarders() where membership_id = m1));
+
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'an account is deleted only once', 'select deactivate_my_account()', 'already_inactive');
+
+    perform pg_temp.as_user(T3);
+    perform deactivate_my_account();
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'a landlord with only a sample house can delete their account',
+      exists (select 1 from profiles where id = T3 and not active));
   exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
