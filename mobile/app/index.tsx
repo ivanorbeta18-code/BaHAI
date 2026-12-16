@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView, RefreshControl, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -240,7 +240,7 @@ export default function Home() {
 
   const stats = landlordStats(owned, roster, owedBy);
   const chatUnread = chats.reduce((a, c) => a + c.unread, 0);
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const go = (x: Tab) => { setTab(x); scroll.current?.scrollTo({ y: 0, animated: false }); };
   const advanceFor = (membershipId: string) => duesFor(membershipId)?.advance_centavos ?? 0;
 
