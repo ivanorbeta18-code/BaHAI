@@ -30,7 +30,10 @@ export default function AdminHouses() {
     (m.data ?? []).forEach(r => { c[r.house_id] = (c[r.house_id] ?? 0) + 1; });
     setCounts(c);
     const l = await supabase.from('profiles').select('id, name').eq('role', 'landlord').order('name');
-    const list = (l.data ?? []) as Landlord[];
+    // Deleted landlord accounts (migration 025) cannot get new houses. Skipped if the column is missing.
+    const a = await supabase.from('profiles').select('id').eq('role', 'landlord').eq('active', false);
+    const gone = new Set(a.error ? [] : ((a.data ?? []) as { id: string }[]).map(x => x.id));
+    const list = ((l.data ?? []) as Landlord[]).filter(x => !gone.has(x.id));
     setLandlords(list);
     setLandlordId(cur => cur ?? list[0]?.id ?? null);
   }, []);

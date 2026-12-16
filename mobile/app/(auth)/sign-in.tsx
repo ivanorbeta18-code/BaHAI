@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../../components/ui';
 import { LanguageToggle } from '../../components/LanguageToggle';
+import { isDeletedAccountError } from '../../src/lib/tabs';
 
 export default function SignIn() {
   const { t } = useTranslation();
@@ -24,6 +25,8 @@ export default function SignIn() {
         router.push({ pathname: '/verify', params: { email: email.trim() } });
         return;
       }
+      // A deleted account (migration 025) is blocked by Supabase Auth as a banned user.
+      if (isDeletedAccountError(error)) return setError(t('auth.deleted', 'This account was deleted, so it can no longer log in.'));
       setError(t('auth.badLogin', 'Wrong email or password.'));
     }
     // On success the root layout redirects to the home screen.

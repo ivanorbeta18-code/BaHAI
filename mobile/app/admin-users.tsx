@@ -14,11 +14,15 @@ export default function AdminUsers() {
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [inactive, setInactive] = useState<Set<string>>(new Set()); // deleted accounts (migration 025)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_users');
     if (error) return setError(t('admin.loadFail', 'Could not load. Try again.'));
     setUsers((data ?? []) as U[]);
+    // Loaded on its own so an older database without the column changes nothing.
+    const a = await supabase.from('profiles').select('id, active').eq('active', false);
+    setInactive(new Set(a.error ? [] : ((a.data ?? []) as { id: string }[]).map(x => x.id)));
   }, [t]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -50,12 +54,13 @@ export default function AdminUsers() {
           <Muted>{u.email}</Muted>
           <Row>
             <Chip label={roleLabel(u.role)} tone={u.role === 'admin' ? 'plain' : 'ok'} />
+            {inactive.has(u.id) && <Chip label={t('admin.deleted', 'Deleted account')} tone="bad" />}
             {u.wants_landlord && u.role === 'boarder' && <Chip label={t('admin.wantsLandlord', 'Asked to be a landlord')} tone="warn" />}
           </Row>
-          {u.role === 'boarder' && (
+          {!inactive.has(u.id) && u.role === 'boarder' && (
             <SmallButton title={t('admin.makeLandlord', 'Make landlord')} disabled={busy === u.id} onPress={() => setRole(u, 'landlord')} />
           )}
-          {u.role === 'landlord' && (
+          {!inactive.has(u.id) && u.role === 'landlord' && (
             <Row>
               <SmallButton title={t('admin.newHouse', 'Create boarding house')} onPress={() => router.push({ pathname: '/admin-houses', params: { landlord: u.id } })} />
               <SmallButton tone="bad" title={t('admin.makeBoarder', 'Make boarder')} disabled={busy === u.id} onPress={() => setRole(u, 'boarder')} />
