@@ -24,7 +24,7 @@ test('a message of exactly 80 characters is not cut', () => {
 test('recorded payment alert gives the amount and the house in English and Tagalog', () => {
   const en = paymentText('en', 100000, 'Casa Verde');
   assert.equal(en.title, 'Your payment was recorded');
-  assert.equal(en.body, 'Your landlord recorded a payment of ₱1,000.00 at Casa Verde. Please check and confirm the receipt.');
+  assert.equal(en.body, 'Your landlord recorded a payment of ₱1,000.00 at Casa Verde. Confirm it, or question it if it looks wrong.');
   const tl = paymentText('tl', 100000, 'Casa Verde');
   assert.equal(tl.title, 'Naitala ang bayad mo');
   assert.match(tl.body, /₱1,000\.00 sa Casa Verde/);

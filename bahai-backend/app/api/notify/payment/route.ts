@@ -13,10 +13,12 @@ const cors = {
 };
 export function OPTIONS() { return new NextResponse(null, { status: 204, headers: cors }); }
 
-const FRESH_MS = 10 * 60 * 1000; // only payments recorded in the last 10 minutes
+const FRESH_MS = 5 * 60 * 1000; // only payments recorded in the last 5 minutes
 
-// Called by the landlord's app right after record_payment. Tells the boarder a receipt is waiting
-// for them to confirm. Only the landlord who recorded it may trigger it, once per payment (migration 027).
+// Tells the boarder a new receipt is waiting for them to confirm or question.
+// Asked for by the database right after a payment is saved (migration 028), and by newer apps too.
+// No sign-in is needed: the payment id alone can only ever trigger the one alert that payment is
+// due anyway, to its own boarder, while it is fresh and pending, once (migration 027).
 export async function POST(req: NextRequest) {
   const res = await handle(req);
   Object.entries(cors).forEach(([k, v]) => res.headers.set(k, v));
@@ -24,23 +26,18 @@ export async function POST(req: NextRequest) {
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
-  const token = req.headers.get('authorization')?.replace(/^Bearer /, '');
-  if (!token) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { data: u } = await admin.auth.getUser(token);
-  if (!u.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-
   const { paymentId } = await req.json().catch(() => ({}));
-  if (typeof paymentId !== 'string') return NextResponse.json({ error: 'bad_request' }, { status: 400 });
+  if (typeof paymentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(paymentId)) {
+    return NextResponse.json({ error: 'bad_request' }, { status: 400 });
+  }
 
   const pay = await admin.from('payments')
     .select('id, amount_centavos, paid_at, recorded_by, status, memberships(boarder_id, boarding_houses(name, landlord_id))')
-    .eq('id', paymentId).single();
+    .eq('id', paymentId).maybeSingle();
   const p = pay.data as any;
   const m = p?.memberships;
-  if (!p || !m || p.recorded_by !== u.user.id || m.boarding_houses?.landlord_id !== u.user.id) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
-  if (p.status !== 'pending' || Date.now() - new Date(p.paid_at).getTime() > FRESH_MS || m.boarder_id === u.user.id) {
+  if (!p || !m || p.recorded_by !== m.boarding_houses?.landlord_id || m.boarder_id === p.recorded_by
+      || p.status !== 'pending' || Date.now() - new Date(p.paid_at).getTime() > FRESH_MS) {
     return NextResponse.json({ ok: true, sent: 0 });
   }
 
