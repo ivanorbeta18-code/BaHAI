@@ -56,6 +56,8 @@ const tl = {
     bad: 'Mali, nagamit na, o expired na ang code.',
     full: 'Naabot na ng test code na ito ang limit ng mga sumali.',
     already: 'Kasali ka na sa boarding house na ito.',
+    newOnly: 'Para lang sa bagong account ang test code na ito. Mag-sign up gamit ang ibang email para subukan ito.',
+    hasSample: 'May sample boarding house ka na. Nasa home screen ito.',
     submit: 'Sumali',
     another: 'Sumali sa isa pang boarding house',
   },
@@ -128,6 +130,7 @@ const tl = {
 
   home: {
     testHouse: 'Test boarding house ito para subukan ang BaHAI. Sample lang ang mga bayad at singil dito.',
+    testHouseLandlord: 'Sample boarding house ito para subukan ang BaHAI. Sample lang ang mga boarder, bayad at mensahe dito.',
     boarders: 'Mga boarder',
     noBoarders: 'Wala pang boarder. Gumawa ng invite code.',
     fee: 'Buwanang upa',

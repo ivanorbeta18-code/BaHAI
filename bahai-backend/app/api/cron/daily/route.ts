@@ -53,7 +53,8 @@ export async function GET(req: NextRequest) {
   const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)) - 1;
 
   const mem = await admin.from('memberships')
-    .select('id, boarder_id, move_in, boarding_houses(name)').eq('status', 'active');
+    .select('id, boarder_id, move_in, boarding_houses!inner(name, is_demo)').eq('status', 'active')
+    .eq('boarding_houses.is_demo', false); // No rent reminders in survey test houses (migrations 023, 024).
   const members = (mem.data ?? []) as any[];
   const pays = await admin.from('payments').select('membership_id, paid_at')
     .in('membership_id', members.map(x => x.id)).gte('paid_at', monthStartMnl(today));

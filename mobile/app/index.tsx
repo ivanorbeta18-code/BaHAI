@@ -116,6 +116,10 @@ export default function Home() {
     if (myRole === 'landlord') { // RLS returns only this landlord's houses and active boarders.
       const ownedList = await myHouses();
       setOwned(ownedList);
+      // Sample houses from the landlord test code (migration 024) carry a note. Loaded on its own so an
+      // older database without the column changes nothing.
+      const oh = await supabase.from('boarding_houses').select('id, is_demo').in('id', ownedList.map(x => x.id));
+      setTestHouses(new Set(((oh.error ? [] : oh.data ?? []) as any[]).filter(x => x.is_demo).map(x => x.id)));
       const b = await supabase.from('memberships')
         .select('id, house_id, move_in, monthly_fee_centavos, profiles!boarder_id(name)')
         .eq('status', 'active').order('move_in', { ascending: false });
@@ -237,6 +241,9 @@ export default function Home() {
               return (
                 <View key={house.id} style={{ gap: 8 }}>
                   <Text style={s.h}>{house.name}</Text>
+                  {testHouses.has(house.id) && (
+                    <Text style={s.muted}>{t('home.testHouseLandlord', 'This is a sample boarding house for trying BaHAI. Its boarders, payments and messages are sample data.')}</Text>
+                  )}
                   <Text style={s.muted}>
                     {t('home.boarders', 'Boarders')}: {boarders.length}  ·  {t('home.paidCount', 'Paid')}: {boarders.length - unpaid}  ·  {t('home.unpaidCount', 'Unpaid')}: {unpaid}
                   </Text>
