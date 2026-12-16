@@ -203,6 +203,8 @@ const tl = {
     changedSince: 'Binago ng may-ari ang patakaran mula nang huli mo itong basahin. Pakibasa ulit.',
     readBy: 'Nabasa ang pinakabagong patakaran: {{read}} sa {{total}} boarder',
     notYet: 'Hindi pa: {{names}}',
+    homeCount: '{{count}} patakaran',
+    homeCountRead: '{{count}} patakaran, {{read}} sa {{total}} ang nakabasa',
     noneLandlord: 'Wala pang patakaran. Idagdag ang una mong patakaran sa ibaba.',
     none: 'Wala pang isinusulat na patakaran ang may-ari mo.',
     edit: 'I-edit',

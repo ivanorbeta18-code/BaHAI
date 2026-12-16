@@ -10,7 +10,7 @@ import { LanguageToggle } from '../components/LanguageToggle';
 import { myChats } from '../src/lib/chat-api';
 import type { ChatRow } from '../src/lib/chat';
 import { colors, radius, tap, peso } from '../src/theme';
-import { needsRead, readSummary } from '../src/lib/rules';
+import { homeRulesStatus, needsRead, readSummary } from '../src/lib/rules';
 import { myRuleReads, ruleReaders } from '../src/lib/rules-api';
 
 type Pay = { id: string; amount_centavos: number; paid_at: string; status: 'pending'|'confirmed' };
@@ -41,6 +41,7 @@ export default function Home() {
   const [ruleReads, setRuleReads] = useState<Record<string, string>>({}); // boarder: membership -> last read
   const [ruleInfo, setRuleInfo] = useState<Record<string, RuleInfo>>({}); // boarder: house -> last change, rule count
   const [rulesRead, setRulesRead] = useState<Record<string, { read: number; total: number }>>({}); // landlord: per house
+  const [ruleCount, setRuleCount] = useState<Record<string, number>>({}); // landlord: rules per house
   const [refreshing, setRefreshing] = useState(false);
   const [wantsLandlord, setWantsLandlord] = useState(false);
   const [admin, setAdmin] = useState({ users: 0, landlords: 0, houses: 0, pending: 0, waiting: 0 });
@@ -121,6 +122,14 @@ export default function Home() {
         try { const x = readSummary(await ruleReaders(h.id)); reads[h.id] = { read: x.read, total: x.total }; } catch { /* leave out */ }
       }
       setRulesRead(reads);
+
+      // How many rules each house has, so the home count changes as soon as a rule is added or removed.
+      const counts: Record<string, number> = {};
+      if (ownedList.length) {
+        const rc = await supabase.from('house_rules').select('house_id').in('house_id', ownedList.map(h => h.id));
+        ((rc.data ?? []) as { house_id: string }[]).forEach(x => { counts[x.house_id] = (counts[x.house_id] ?? 0) + 1; });
+      }
+      setRuleCount(counts);
     }
 
     // Chats with unread counts (Feature 002).
@@ -152,6 +161,13 @@ export default function Home() {
   const locale = i18n.language === 'tl' ? 'fil-PH' : 'en-PH';
   const rulesUnread = (h: Membership) =>
     needsRead(ruleInfo[h.house_id]?.updatedAt ?? null, ruleReads[h.id] ?? null, ruleInfo[h.house_id]?.count ?? 0);
+  // Landlord home: "House rules · 3 rules, 0 of 1 read" (nothing extra while the house has no rules).
+  const rulesNote = (houseId: string) => {
+    const st = homeRulesStatus(ruleCount[houseId] ?? 0, rulesRead[houseId]?.read ?? 0, rulesRead[houseId]?.total ?? 0);
+    if (st.kind === 'none') return '';
+    if (st.kind === 'count') return `  ·  ${t('rules.homeCount', '{{count}} rules', { count: st.count })}`;
+    return `  ·  ${t('rules.homeCountRead', '{{count}} rules, {{read}} of {{total}} read', st)}`;
+  };
   const openRules = (house: string, name: string, membership?: string) =>
     router.push({ pathname: '/rules', params: { house, name, ...(membership ? { membership } : {}) } });
   const unreadRules = houses.filter(rulesUnread);
@@ -222,7 +238,7 @@ export default function Home() {
                       <Pressable accessibilityRole="button" style={s.lang} onPress={() => openRules(house.id, house.name)}>
                         <Text style={s.link}>
                           {t('rules.title', 'House rules')}
-                          {rulesRead[house.id]?.total ? `  (${rulesRead[house.id].read}/${rulesRead[house.id].total})` : ''}
+                          {rulesNote(house.id)}
                         </Text>
                       </Pressable>
                     </View>

@@ -1,7 +1,7 @@
 // Unit tests for the house rules helpers (Feature 004). Run with `npm test` in mobile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_RULE, RULE_CATEGORIES, groupRules, needsRead, readSummary, ruleError, saveError, type Rule } from './rules.ts';
+import { MAX_RULE, RULE_CATEGORIES, groupRules, homeRulesStatus, needsRead, readSummary, ruleError, saveError, type Rule } from './rules.ts';
 
 const rule = (id: string, category: string, position: number): Rule =>
   ({ id, house_id: 'h', category: category as Rule['category'], body: id, position, updated_at: '2026-12-15T00:00:00Z' });
@@ -55,4 +55,11 @@ test('saveError turns database errors into a message key', () => {
   assert.equal(saveError('rule_empty'), 'empty');
   assert.equal(saveError('not_allowed'), 'notAllowed');
   assert.equal(saveError('TypeError: Failed to fetch'), 'saveFail');
+});
+
+test('home shows the rule count, and who read them once the house has boarders', () => {
+  assert.deepEqual(homeRulesStatus(0, 0, 2), { kind: 'none' });
+  assert.deepEqual(homeRulesStatus(3, 0, 0), { kind: 'count', count: 3 });
+  assert.deepEqual(homeRulesStatus(3, 0, 1), { kind: 'countRead', count: 3, read: 0, total: 1 });
+  assert.deepEqual(homeRulesStatus(4, 1, 1), { kind: 'countRead', count: 4, read: 1, total: 1 });
 });

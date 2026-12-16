@@ -16,7 +16,7 @@ from fastest to slowest. Run them in order: each one catches things the next one
 
 ```powershell
 cd bahai\mobile
-npm test              # expect: pass 40, fail 0
+npm test              # expect: pass 41, fail 0
 npm run typecheck     # expect: no output
 
 cd ..\bahai-backend
@@ -104,10 +104,10 @@ Test on a phone (Expo Go) **and** the web app; sign in as two accounts side by s
 - [ ] Daily limit: after 30 questions in one day you get the "used all your questions" message. (To test quickly, set `AI_DAILY_LIMIT` to 3 in Vercel and redeploy, then set it back.)
 
 ### Feature 004: house rules (landlord and boarder side by side)
-- [ ] Landlord A: home > house > **House rules**. Add three rules in different categories; they show grouped and numbered.
+- [ ] Landlord A: home > house > **House rules**. Add three rules in different categories; they show grouped and numbered, and the home screen shows "3 rules" next to House rules.
 - [ ] Edit one rule and remove another. A blank rule or one over 300 characters is refused with a message.
 - [ ] Boarder 1 home: "Please read the house rules of …" appears. Open it, tap **I've read the rules**: the reminder goes away.
-- [ ] Landlord A sees "Read the latest rules: 1 of 1 boarders" and `(1/1)` next to House rules on the home screen.
+- [ ] Landlord A sees "Read the latest rules: 1 of 1 boarders" and "2 rules, 1 of 1 read" next to House rules on the home screen.
 - [ ] Landlord A edits a rule: Boarder 1 sees "The house rules of … changed" again, and the landlord sees 0 of 1.
 - [ ] Landlord B never sees house A's rules. Boarder 2 after moving out no longer sees them.
 - [ ] Switch to Tagalog on the rules screen: categories, buttons and messages are all in Tagalog.

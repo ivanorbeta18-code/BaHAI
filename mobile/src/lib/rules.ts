@@ -64,3 +64,11 @@ export function saveError(message: string): 'empty' | 'tooLong' | 'tooMany' | 'n
   if (message.includes('not_allowed')) return 'notAllowed';
   return 'saveFail';
 }
+
+/** What the landlord's home shows beside "House rules": how many rules, and how many current boarders read the latest. */
+export function homeRulesStatus(ruleCount: number, read: number, total: number):
+  { kind: 'none' } | { kind: 'count'; count: number } | { kind: 'countRead'; count: number; read: number; total: number } {
+  if (ruleCount <= 0) return { kind: 'none' };
+  if (total <= 0) return { kind: 'count', count: ruleCount };
+  return { kind: 'countRead', count: ruleCount, read, total };
+}
