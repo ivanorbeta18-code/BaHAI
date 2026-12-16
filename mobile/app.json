@@ -2,7 +2,7 @@
   "expo": {
     "name": "BaHAI",
     "slug": "bahai",
-    "owner": "ivanorbs",
+    "owner": "shadowrein28s-team",
     "scheme": "bahai",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -85,7 +85,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "f13ebb23-a7e0-42d1-a819-c8d296494a8e"
+        "projectId": "d6b4c34f-540c-40b9-885b-68cec8ce5cfd"
       }
     }
   }
