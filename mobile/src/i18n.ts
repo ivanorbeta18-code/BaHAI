@@ -54,6 +54,8 @@ const tl = {
     code: 'Invite code',
     enter: 'Ilagay ang invite code.',
     bad: 'Mali, nagamit na, o expired na ang code.',
+    full: 'Naabot na ng test code na ito ang limit ng mga sumali.',
+    already: 'Kasali ka na sa boarding house na ito.',
     submit: 'Sumali',
     another: 'Sumali sa isa pang boarding house',
   },
@@ -125,6 +127,7 @@ const tl = {
   },
 
   home: {
+    testHouse: 'Test boarding house ito para subukan ang BaHAI. Sample lang ang mga bayad at singil dito.',
     boarders: 'Mga boarder',
     noBoarders: 'Wala pang boarder. Gumawa ng invite code.',
     fee: 'Buwanang upa',

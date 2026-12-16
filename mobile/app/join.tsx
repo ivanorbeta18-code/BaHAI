@@ -17,7 +17,11 @@ export default function Join() {
     setLoading(true);
     const { error } = await supabase.rpc('redeem_invite', { p_code: code.trim() });
     setLoading(false);
-    if (error) return setError(t('join.bad', 'That code is wrong, used, or expired.'));
+    if (error) {
+      if (error.message?.includes('code_full')) return setError(t('join.full', 'This test code has reached its limit of joins.'));
+      if (error.message?.includes('already_member')) return setError(t('join.already', 'You are already in this boarding house.'));
+      return setError(t('join.bad', 'That code is wrong, used, or expired.'));
+    }
     router.replace('/');
   }
 

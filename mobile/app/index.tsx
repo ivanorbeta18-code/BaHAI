@@ -42,6 +42,7 @@ export default function Home() {
   const [chats, setChats] = useState<ChatRow[]>([]);
   const [ruleReads, setRuleReads] = useState<Record<string, string>>({}); // boarder: membership -> last read
   const [ruleInfo, setRuleInfo] = useState<Record<string, RuleInfo>>({}); // boarder: house -> last change, rule count
+  const [testHouses, setTestHouses] = useState<Set<string>>(new Set()); // boarder: survey test houses (migration 023)
   const [rulesRead, setRulesRead] = useState<Record<string, { read: number; total: number }>>({}); // landlord: per house
   const [ruleCount, setRuleCount] = useState<Record<string, number>>({}); // landlord: rules per house
   const [refreshing, setRefreshing] = useState(false);
@@ -91,6 +92,11 @@ export default function Home() {
       setRuleInfo(Object.fromEntries(((ri.error ? [] : ri.data ?? []) as any[]).map(x =>
         [x.id, { updatedAt: x.rules_updated_at ?? null, count: Number(x.house_rules?.[0]?.count ?? 0) }])));
       setRuleReads(await myRuleReads());
+
+      // Survey test houses (migration 023): no house group chat there. Loaded on its own so an older
+      // database without the column changes nothing.
+      const th = await supabase.from('boarding_houses').select('id, is_demo').in('id', mine.map(x => x.house_id));
+      setTestHouses(new Set(((th.error ? [] : th.data ?? []) as any[]).filter(x => x.is_demo).map(x => x.id)));
 
       // Real dues: charges minus payments, computed in the database (migration 005).
       const d = await supabase.rpc('my_dues');
@@ -351,11 +357,16 @@ export default function Home() {
                 {duesFor(h.id) && (
                   <Text style={s.body}>{t('youOwe', 'You owe')}: {peso(duesFor(h.id)!.owed_centavos)}</Text>
                 )}
+                {testHouses.has(h.house_id) && (
+                  <Text style={s.muted}>{t('home.testHouse', 'This is a test boarding house for trying BaHAI. Its payments and charges are sample data.')}</Text>
+                )}
                 <View style={s.cardRow}>
-                  <Pressable accessibilityRole="button" style={s.lang}
-                    onPress={() => openChat(h.house_id, null, h.boarding_houses?.name ?? '')}>
-                    <Text style={s.link}>{t('chat.house', 'House chat')}{badge(unreadIn(h.house_id, null))}</Text>
-                  </Pressable>
+                  {!testHouses.has(h.house_id) && (
+                    <Pressable accessibilityRole="button" style={s.lang}
+                      onPress={() => openChat(h.house_id, null, h.boarding_houses?.name ?? '')}>
+                      <Text style={s.link}>{t('chat.house', 'House chat')}{badge(unreadIn(h.house_id, null))}</Text>
+                    </Pressable>
+                  )}
                   <Pressable accessibilityRole="button" style={s.lang}
                     onPress={() => openChat(h.house_id, h.id, h.boarding_houses?.profiles?.name ?? t('home.landlord', 'Landlord'))}>
                     <Text style={s.link}>{t('chat.messageLandlord', 'Message landlord')}{badge(unreadIn(h.house_id, h.id))}</Text>
