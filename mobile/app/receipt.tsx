@@ -21,7 +21,7 @@ export default function Receipt() {
   useFocusEffect(useCallback(() => { (async () => {
     const { data: u } = await supabase.auth.getUser();
     if (u.user) setRole((await supabase.from('profiles').select('role').eq('id', u.user.id).single()).data?.role ?? null);
-    setPay((await supabase.from('payments').select('*, memberships(status, house_id)').eq('id', id).single()).data);
+    setPay((await supabase.from('payments').select('*, memberships(status, house_id, boarding_houses(name), profiles!boarder_id(name))').eq('id', id).single()).data);
     setItems((await supabase.from('receipt_items').select('*').eq('payment_id', id)).data ?? []);
     setAmends((await supabase.from('payment_amendments').select('*').eq('payment_id', id)
       .order('changed_at', { ascending: false })).data ?? []);
@@ -55,6 +55,11 @@ export default function Receipt() {
         </View>
       )}
 
+      {/* Which boarding house this receipt belongs to (Feature 005); admin and landlord also see the boarder. */}
+      <View style={{ gap: 2 }}>
+        <Text style={s.bold}>{pay.memberships?.boarding_houses?.name ?? '—'}</Text>
+        <Text style={s.muted}>{role !== 'boarder' ? `${pay.memberships?.profiles?.name ?? '—'} · ` : ''}{new Date(pay.paid_at).toLocaleDateString(locale)}</Text>
+      </View>
       <Text style={s.big}>{peso(pay.amount_centavos)}</Text>
       <View style={s.card}>
         {items.map(i => (
@@ -74,6 +79,11 @@ export default function Receipt() {
           {err ? <Text style={s.error}>{err}</Text> : null}
           <Text style={s.muted}>{t('autoConfirm')}</Text>
         </>
+      )}
+      {role === 'admin' && (
+        <Text style={s.muted}>
+          {pay.status === 'confirmed' ? t('receipt.confirmed', 'Confirmed by the boarder.') : t('receipt.waiting', 'Waiting for the boarder to confirm.')}
+        </Text>
       )}
       {role === 'landlord' && pay.memberships?.status !== 'archived' && (
         <>

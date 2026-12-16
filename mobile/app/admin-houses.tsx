@@ -3,7 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../src/lib/supabase';
 import { Body, Button, ErrorText, Field, Screen, Title } from '../components/ui';
-import { Card, CardTitle, Muted } from '../components/Card';
+import { Card, CardTitle, Muted, SmallButton } from '../components/Card';
 import { HousePicker } from '../components/HousePicker';
 
 type House = { id: string; name: string; landlord_id: string; profiles: { name: string } | null };
@@ -30,7 +30,10 @@ export default function AdminHouses() {
     (m.data ?? []).forEach(r => { c[r.house_id] = (c[r.house_id] ?? 0) + 1; });
     setCounts(c);
     const l = await supabase.from('profiles').select('id, name').eq('role', 'landlord').order('name');
-    const list = (l.data ?? []) as Landlord[];
+    // Deleted landlord accounts (migration 025) cannot get new houses. Skipped if the column is missing.
+    const a = await supabase.from('profiles').select('id').eq('role', 'landlord').eq('active', false);
+    const gone = new Set(a.error ? [] : ((a.data ?? []) as { id: string }[]).map(x => x.id));
+    const list = ((l.data ?? []) as Landlord[]).filter(x => !gone.has(x.id));
     setLandlords(list);
     setLandlordId(cur => cur ?? list[0]?.id ?? null);
   }, []);
@@ -57,6 +60,8 @@ export default function AdminHouses() {
           <CardTitle>{h.name}</CardTitle>
           <Muted>{t('home.landlord', 'Landlord')}: {h.profiles?.name ?? '—'}</Muted>
           <Muted>{t('home.boarders', 'Boarders')}: {counts[h.id] ?? 0}</Muted>
+          <SmallButton title={t('pays.open', 'Payments and receipts')}
+            onPress={() => router.push({ pathname: '/payments', params: { house: h.id } })} />
         </Card>
       ))}
 

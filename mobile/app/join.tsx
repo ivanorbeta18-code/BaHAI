@@ -17,7 +17,15 @@ export default function Join() {
     setLoading(true);
     const { error } = await supabase.rpc('redeem_invite', { p_code: code.trim() });
     setLoading(false);
-    if (error) return setError(t('join.bad', 'That code is wrong, used, or expired.'));
+    if (error) {
+      if (error.message?.includes('code_full')) return setError(t('join.full', 'This test code has reached its limit of joins.'));
+      if (error.message?.includes('has_real_house') || error.message?.includes('boarders_only'))
+        return setError(t('join.newOnly', 'This test code is only for new accounts. Sign up with another email to try it.'));
+      if (error.message?.includes('already_has_sample_house'))
+        return setError(t('join.hasSample', 'You already have a sample boarding house. It is on your home screen.'));
+      if (error.message?.includes('already_member')) return setError(t('join.already', 'You are already in this boarding house.'));
+      return setError(t('join.bad', 'That code is wrong, used, or expired.'));
+    }
     router.replace('/');
   }
 

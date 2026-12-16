@@ -30,7 +30,7 @@ Any `fail` above 0, or any type error, is a bug. Fix it before going further.
 
 1. Open Supabase > SQL Editor > New query.
 2. Paste the whole of `supabase/tests/acceptance.sql` and press **Run**.
-3. Every row must say **PASS** (158 rows as of Feature 004).
+3. Every row must say **PASS** (210 rows as of migration 024).
 
 It signs in as test users (admin, two landlords, two boarders), tries both allowed and forbidden actions,
 and ends with `ROLLBACK`, so it never changes real data. A **FAIL** row names the user story and the check;

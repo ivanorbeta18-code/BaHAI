@@ -1,4 +1,4 @@
--- BaHAI acceptance tests: checks for each user story (Features 001-004), run against the real database.
+-- BaHAI acceptance tests: checks for each user story (Features 001-007), run against the real database.
 --
 -- How to run: paste the whole file into the Supabase SQL editor and press Run.
 -- Everything happens inside one transaction that ends with ROLLBACK: the test admin, landlords,
@@ -66,6 +66,9 @@ declare
   h uuid; h2 uuid; m1 uuid; m2 uuid; m3 uuid; p1 uuid; p_adv uuid; p_b2 uuid; req uuid; mh uuid; mp uuid;
   code text; months int; due int; n bigint; t record; s text;
   r1 uuid; r2 uuid; r3 uuid; ts timestamptz; i int;
+  dh uuid; dcode text; dm uuid; dm2 uuid; T1 uuid := '00000000-0000-4000-8000-0000000000f1'; T2 uuid := '00000000-0000-4000-8000-0000000000f2';
+  T3 uuid := '00000000-0000-4000-8000-0000000000f3'; T4 uuid := '00000000-0000-4000-8000-0000000000f4';
+  lh uuid; lh2 uuid; lcode text; ana uuid;
 begin
   -- Months charged so far for a November 2026 move-in (through the current month, Manila time).
   select count(*) into months from generate_series(
@@ -573,6 +576,202 @@ begin
     perform pg_temp.ok(s, '...but not anyone else''s', not exists (select 1 from ai_usage where user_id = B2));
     perform pg_temp.fails(s, 'the app cannot add questions itself', format('select claim_ai_question(%L, 1000)', B1), 'permission denied');
     perform pg_temp.fails(s, 'the app cannot reset its count', format('update ai_usage set questions = 0 where user_id = %L', B1), 'permission denied');
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F005 Survey test house: one shared code, sample records, testers kept apart';
+  begin
+    perform pg_temp.as_system();
+    insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at) values
+      (T1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tester1@bahai-test.invalid', '{"full_name":"Tester One"}', now(), now()),
+      (T2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tester2@bahai-test.invalid', '{"full_name":"Tester Two"}', now(), now());
+    perform pg_temp.as_user(A);
+    dh := admin_create_house(L, 'Survey Test House');
+    perform pg_temp.fails(s, 'the app cannot run the setup', format('select setup_survey_test_house(%L, %L, 300000, 2, now() + interval ''1 day'')', dh, 'ACCTEST1'), 'permission denied');
+    perform pg_temp.as_system();
+    perform pg_temp.fails(s, 'a house with boarders cannot become a test house', format('select setup_survey_test_house(%L, %L, 300000, 2, now() + interval ''1 day'')', h, 'ACCTEST1'), 'house_has_boarders');
+    dcode := setup_survey_test_house(dh, 'acc-test-1', 300000, 2, now() + interval '1 day');
+    perform pg_temp.ok(s, 'setup returns the shared code', dcode = 'ACCTEST1', dcode);
+    perform pg_temp.ok(s, 'setup adds sample rules and a WiFi charge',
+      (select count(*) from house_rules where house_id = dh) = 7 and exists (select 1 from amenities where house_id = dh and name = 'WiFi'));
+
+    perform pg_temp.as_user(T1);
+    perform pg_temp.ok(s, 'a tester joins with the shared code', redeem_invite('acctest1') = dh);
+    select id into dm from memberships where house_id = dh and boarder_id = T1;
+    perform pg_temp.ok(s, 'tester has a paid, confirmed receipt for last month',
+      exists (select 1 from payments where membership_id = dm and status = 'confirmed' and amount_centavos = 330000));
+    perform pg_temp.ok(s, 'tester has a part payment to confirm this month',
+      exists (select 1 from payments where membership_id = dm and status = 'pending' and amount_centavos = 150000));
+    perform pg_temp.ok(s, 'tester owes the rest of this month', (select owed_centavos from my_dues() where membership_id = dm) = 180000);
+    perform pg_temp.ok(s, 'welcome message comes from the landlord with the payment attached',
+      exists (select 1 from messages where membership_id = dm and author_id = L and payment_id is not null and author_name = 'Test Landlord'));
+    perform confirm_payment((select id from payments where membership_id = dm and status = 'pending'));
+    perform pg_temp.ok(s, 'tester can confirm the sample payment', not exists (select 1 from payments where membership_id = dm and status = 'pending'));
+    perform pg_temp.fails(s, 'joining twice is refused', 'select redeem_invite(''ACCTEST1'')', 'already_member');
+    perform pg_temp.ok(s, 'no house group chat for testers', not can_read_chat(dh, null) and not exists (select 1 from my_chats() where house_id = dh and membership_id is null));
+    perform pg_temp.fails(s, 'tester cannot post in the house group chat', format('insert into messages (house_id, body) values (%L, %L)', dh, 'hi all'), 'row-level security');
+    insert into messages (house_id, membership_id, body) values (dh, dm, 'Hello landlord');
+    perform pg_temp.ok(s, 'tester can message the landlord privately', exists (select 1 from messages where membership_id = dm and author_id = T1));
+
+    perform pg_temp.as_user(T2);
+    perform pg_temp.ok(s, 'a second tester joins with the same code', redeem_invite('ACCTEST1') = dh);
+    select id into dm2 from memberships where house_id = dh and boarder_id = T2;
+    perform pg_temp.ok(s, 'testers cannot see each other''s payments', not exists (select 1 from payments where membership_id = dm));
+    perform pg_temp.ok(s, 'testers cannot see each other''s messages', not exists (select 1 from messages where membership_id = dm));
+    perform pg_temp.ok(s, 'testers cannot see each other''s membership', not exists (select 1 from memberships where id = dm));
+    perform pg_temp.as_user(B2);
+    perform pg_temp.fails(s, 'the code stops at its join limit', 'select redeem_invite(''ACCTEST1'')', 'code_full');
+
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the shared code is not used up like a one-use code',
+      exists (select 1 from invite_codes where house_id = dh and max_uses = 2 and use_count = 2 and used_at is null));
+    perform pg_temp.ok(s, 'the landlord sees both testers', (select count(*) from memberships where house_id = dh and status = 'active') = 2);
+    perform pg_temp.ok(s, 'the landlord still has the house chat', can_send_chat(dh, null));
+    perform pg_temp.fails(s, 'a landlord cannot switch the test flag', format('update boarding_houses set is_demo = false where id = %L', dh), 'permission denied');
+
+    perform pg_temp.as_system();
+    dcode := setup_survey_test_house(dh, 'ACCTEST1', 300000, 3, now() + interval '2 days');
+    perform pg_temp.ok(s, 'setup runs again with the same code: new limit, joins kept, one live code',
+      dcode = 'ACCTEST1'
+      and (select count(*) from invite_codes where house_id = dh and max_uses is not null and expires_at > now()) = 1
+      and exists (select 1 from invite_codes where house_id = dh and max_uses = 3 and use_count = 2 and expires_at > now() + interval '1 day'));
+    for i in 1..10 loop perform claim_ai_question(T1, 30); end loop;
+    perform pg_temp.ok(s, 'a tester gets at most 10 AI questions a day', not claim_ai_question(T1, 30));
+    for i in 1..11 loop perform claim_ai_question(B1, 30); end loop;
+    perform pg_temp.ok(s, 'real boarders keep the full daily limit', (select questions from ai_usage where user_id = B1) >= 11);
+    update invite_codes set expires_at = now() - interval '1 minute' where house_id = dh;
+    perform pg_temp.as_user(B2);
+    perform pg_temp.fails(s, 'an expired shared code is refused', 'select redeem_invite(''ACCTEST1'')', 'invalid_code');
+    perform pg_temp.as_system();
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  s := 'F006 Landlord test code: each tester gets a sample boarding house of their own';
+  begin
+    perform pg_temp.as_system();
+    insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at) values
+      (T3, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tester3@bahai-test.invalid', '{"full_name":"Tester Three"}', now(), now()),
+      (T4, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tester4@bahai-test.invalid', '{"full_name":"Tester Four"}', now(), now());
+    perform pg_temp.as_user(T3);
+    perform pg_temp.fails(s, 'the app cannot run the setup', 'select setup_landlord_test_code(''TRYLANDLORD'', 2, now() + interval ''1 day'')', 'permission denied');
+    perform pg_temp.fails(s, 'the app cannot make a sample house directly', format('select seed_test_landlord(%L)', gen_random_uuid()), 'permission denied');
+    perform pg_temp.as_system();
+    perform setup_landlord_test_code('TRYLANDLORD', 5, now() + interval '1 day');
+    lcode := setup_landlord_test_code('try-landlord', 2, now() + interval '1 day');
+    perform pg_temp.ok(s, 'setup returns the code', lcode = 'TRYLANDLORD', lcode);
+    perform pg_temp.ok(s, 'running setup twice keeps three sample boarders and one live code',
+      (select count(*) from demo_sample_boarders) = 3
+      and (select count(*) from invite_codes where kind = 'landlord_test' and expires_at > now()) = 1);
+    perform pg_temp.ok(s, 'nobody can sign in as a sample boarder',
+      not exists (select 1 from auth.users u join demo_sample_boarders d on d.profile_id = u.id where nullif(to_jsonb(u) ->> 'encrypted_password', '') is not null));
+
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'a real boarder cannot use it', 'select redeem_invite(''TRYLANDLORD'')', 'has_real_house');
+    perform pg_temp.as_user(L);
+    perform pg_temp.fails(s, 'a real landlord cannot use it', 'select redeem_invite(''TRYLANDLORD'')', 'boarders_only');
+
+    perform pg_temp.as_user(T3);
+    lh := redeem_invite('trylandlord');
+    perform pg_temp.ok(s, 'a new account becomes a landlord', (select role from profiles where id = T3) = 'landlord');
+    perform pg_temp.ok(s, 'they own a new test house', exists (select 1 from boarding_houses where id = lh and landlord_id = T3 and is_demo));
+    perform pg_temp.ok(s, 'the house has three sample boarders', (select count(*) from memberships where house_id = lh and status = 'active') = 3);
+    perform pg_temp.ok(s, 'the landlord sees the sample boarders'' names',
+      (select count(*) from profiles p join memberships m on m.boarder_id = p.id where m.house_id = lh and p.name like '%(sample)') = 3);
+    perform pg_temp.ok(s, 'last month is paid and confirmed for all three',
+      (select count(*) from payments p join memberships m on m.id = p.membership_id
+        where m.house_id = lh and p.status = 'confirmed' and p.paid_at < date_trunc('month', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila') = 3);
+    perform pg_temp.ok(s, 'Juan has a part payment waiting for his confirmation',
+      exists (select 1 from payments p join memberships m on m.id = p.membership_id
+               where m.house_id = lh and p.status = 'pending' and p.amount_centavos = 125000));
+    perform pg_temp.fails(s, 'the app cannot read the sample boarder list', 'select * from demo_sample_boarders', 'permission denied');
+    perform pg_temp.as_system();
+    select m.id into ana from memberships m join demo_sample_boarders d on d.profile_id = m.boarder_id where m.house_id = lh and d.slot = 3;
+    perform pg_temp.as_user(T3);
+    perform pg_temp.ok(s, 'Ana has not paid this month',
+      not exists (select 1 from payments where membership_id = ana and paid_at >= date_trunc('month', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila'));
+    perform pg_temp.ok(s, 'Ana''s unread message waits in the landlord''s chats',
+      exists (select 1 from my_chats() where house_id = lh and membership_id = ana and unread = 1));
+    perform pg_temp.ok(s, 'house rules are there, read by two of three',
+      (select count(*) from house_rules where house_id = lh) = 7
+      and (select count(*) from house_rule_reads r join memberships m on m.id = r.membership_id where m.house_id = lh) = 2);
+    perform record_payment(ana, '[{"label":"Rent","amount_centavos":150000}]'::jsonb);
+    perform pg_temp.ok(s, 'the landlord can record a payment for a sample boarder',
+      exists (select 1 from payments where membership_id = ana and amount_centavos = 150000 and recorded_by = T3));
+    perform pg_temp.ok(s, 'the landlord can make an invite code for the sample house', length(create_invite(lh, 300000)) = 8);
+    perform pg_temp.fails(s, 'the landlord cannot switch the test flag', format('update boarding_houses set is_demo = false where id = %L', lh), 'permission denied');
+    perform pg_temp.fails(s, 'using the code twice is refused', 'select redeem_invite(''TRYLANDLORD'')', 'boarders_only');
+
+    perform pg_temp.as_user(T4);
+    lh2 := redeem_invite('TRYLANDLORD');
+    perform pg_temp.ok(s, 'a second tester gets a separate house', lh2 <> lh and exists (select 1 from boarding_houses where id = lh2 and landlord_id = T4));
+    perform pg_temp.ok(s, 'testers cannot see each other''s houses', not exists (select 1 from boarding_houses where id = lh));
+    perform pg_temp.ok(s, 'testers cannot see each other''s payments or messages',
+      not exists (select 1 from payments where membership_id = ana) and not exists (select 1 from messages where membership_id = ana));
+    perform pg_temp.as_user(T2);
+    perform pg_temp.fails(s, 'the code stops at its join limit', 'select redeem_invite(''TRYLANDLORD'')', 'code_full');
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'boarder codes still need a house',
+      (select count(*) from invite_codes where kind = 'boarder' and house_id is null) = 0);
+  exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
+  end;
+
+  ------------------------------------------------------------------
+  s := 'F007 Delete account sets the account inactive';
+  begin
+    perform pg_temp.as_user(B1);
+    perform pg_temp.ok(s, 'a user can read that their account is active',
+      (select active from profiles where id = B1) and (select deactivated_at from profiles where id = B1) is null);
+    perform pg_temp.fails(s, 'the app cannot switch the flag directly',
+      format('update profiles set active = false where id = %L', B1), 'permission denied');
+    update profiles set name = 'Boarder Uno' where id = B1;
+    perform pg_temp.ok(s, 'a user can still change their own name', (select name from profiles where id = B1) = 'Boarder Uno');
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'signed-out visitors cannot delete accounts',
+      not has_function_privilege('anon', 'public.deactivate_my_account()', 'execute'));
+
+    -- On a database that already has a real admin, the test admin is not the last one.
+    if exists (select 1 from profiles where role = 'admin' and active and id <> A) then
+      perform pg_temp.ok(s, 'the last admin cannot delete their account', true, 'skipped: another admin exists');
+    else
+      perform pg_temp.as_user(A);
+      perform pg_temp.fails(s, 'the last admin cannot delete their account', 'select deactivate_my_account()', 'last_admin');
+    end if;
+    perform pg_temp.as_user(L);
+    perform pg_temp.fails(s, 'a landlord with boarders moves them out first', 'select deactivate_my_account()', 'landlord_has_boarders');
+
+    -- Boarder One lives in two houses, has a phone registered and is signed in.
+    perform pg_temp.as_system();
+    insert into push_tokens (user_id, token, platform) values (B1, 'ExponentPushToken[f007-test]', 'android');
+    insert into auth.sessions (id, user_id) values (gen_random_uuid(), B1);
+    perform pg_temp.as_user(B1);
+    perform deactivate_my_account();
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'the account is marked inactive, with the time',
+      exists (select 1 from profiles where id = B1 and not active and deactivated_at is not null));
+    perform pg_temp.ok(s, 'the boarder has left every house',
+      not exists (select 1 from memberships where boarder_id = B1 and status = 'active')
+      and (select count(*) from memberships where boarder_id = B1 and status = 'archived' and moved_out_on is not null) >= 2);
+    perform pg_temp.ok(s, 'payments and receipts are kept',
+      exists (select 1 from payments where membership_id = m1));
+    perform pg_temp.ok(s, 'sign-in is blocked', (select banned_until from auth.users where id = B1) = 'infinity');
+    perform pg_temp.ok(s, 'every session is ended', not exists (select 1 from auth.sessions where user_id = B1));
+    perform pg_temp.ok(s, 'no more push alerts', not exists (select 1 from push_tokens where user_id = B1));
+    perform pg_temp.ok(s, 'the profile is still there for old records', exists (select 1 from profiles where id = B1));
+
+    perform pg_temp.as_user(L);
+    perform pg_temp.ok(s, 'the landlord no longer sees them as an active boarder',
+      not exists (select 1 from memberships where boarder_id = B1 and status = 'active'));
+    perform pg_temp.ok(s, 'the landlord finds them under past boarders',
+      exists (select 1 from my_archived_boarders() where membership_id = m1));
+
+    perform pg_temp.as_user(B1);
+    perform pg_temp.fails(s, 'an account is deleted only once', 'select deactivate_my_account()', 'already_inactive');
+
+    perform pg_temp.as_user(T3);
+    perform deactivate_my_account();
+    perform pg_temp.as_system();
+    perform pg_temp.ok(s, 'a landlord with only a sample house can delete their account',
+      exists (select 1 from profiles where id = T3 and not active));
   exception when others then perform pg_temp.as_system(); perform pg_temp.ok(s, 'story ran to the end', false, sqlerrm);
   end;
 
